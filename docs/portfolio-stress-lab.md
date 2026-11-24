@@ -1,0 +1,25 @@
+# Portfolio Stress Lab
+
+Research route: `/research/portfolio-stress-lab`. Public observations endpoint: `/portfolio-stress/assumptions` (through `/api` in the browser). No account holdings, broker actions, or portfolio amounts are sent to that endpoint.
+
+## Interface and calculations
+
+Six preserved presets and an additional adjustable stock/bond portfolio. The focused allocation slider ranges from 0% to 100%, with VOO/NOBL and BND/IEF selectors. The original BIICX case remains a fixed, explicitly illustrative multi-asset stress proxy. Start and trough years independently control the stress window; the normalized geometric weights preserve the entered cumulative equity shock. Before and after the window the selected forward returns apply. An unfinished stress window is identified at the horizon.
+
+Month-end contributions, after-tax distribution reinvestment, average sleeve basis, simultaneous tax-funded rebalancing, cash-flow-adjusted drawdown, purchasing power, estimated final-sale tax, source-dated observations share the same dependency-free engine. The native React page reuses PageHeader, FormField, SegmentedControl, DataScroller, DetailsDisclosure, EvidenceStateNotice, AccessibleChartFrame, useApi, shared chart formatting, metric colors, and existing surface/stat/button classes. It adds no stylesheet, iframe, separate app header, or download flow.
+
+## Data contract
+
+The existing FRED and BLS credentials and configured market provider are reused on the backend. Yahoo supplies trailing cash distributions from unadjusted prices and a complete prior year of payouts. FRED provides CPI/PCE prints, Treasury yields, corporate spread context, unemployment, Michigan inflation expectations, Cleveland Fed expected inflation, and a market-breakeven fallback. BLS supplies CPI-U NSA separately from FRED's seasonally adjusted CPI. Actual observation dates remain distinct from retrieval times; unknown dates, incomplete coverage, stale values, and provider failures do not become current model inputs. All feeds are allowlisted; no credentials or raw provider errors are returned.
+
+The page refreshes on load and every 15 minutes while visible. Shared snapshots normally refresh hourly; partial snapshots retry after 5 minutes. Prior provider observations are retained as stale when a refresh fails. No separate scheduled task is needed: the next visit checks the shared cache and refreshes expired observations.
+
+The data-linked scenario assumes constant equity valuations: stock return = distribution yield + long-term inflation + a user-selected real earnings-growth assumption. Bond returns use cash distribution yield as an explicitly labeled income/return proxy, not YTM or a promised return. The inflation path moves from a near-term expectation to a long-term expectation, with documented fallbacks. Manual Higher, Moderate, and Custom return presets remain available. Durations, convexities, corporate shares, historical analogue shocks, growth assumptions, and tax rates remain manual and visible. Price history, news, and short-horizon trend scores are not extrapolated into multi-year forecasts.
+
+## Verification
+
+- `node --test frontend/scripts/tests/portfolio-stress-engine.test.cjs`
+- `pytest backend/tests/test_portfolio_stress.py`
+- `cd frontend && pnpm build`
+
+Source rules: [IRS Publication 550](https://www.irs.gov/publications/p550), [NY IT-225](https://www.tax.ny.gov/forms/current-forms/it/it225i.htm), and each on-page observation link. Fund tax exemptions, lot holding periods, loss offsets, return of capital, and actual Roth eligibility are outside this simplified scenario model.

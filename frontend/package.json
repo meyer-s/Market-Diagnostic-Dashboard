@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && node ./scripts/check-bundle-budget.mjs",
+    "test:portfolio-stress": "node --test scripts/tests/portfolio-stress-engine.test.cjs",
     "test": "vitest run",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",

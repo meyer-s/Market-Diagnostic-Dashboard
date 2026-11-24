@@ -178,6 +178,16 @@ const baseTargets: AuditTarget[] = [
     template: "DollarParticipation",
   },
   {
+    id: "10c-portfolio-stress-lab",
+    name: "Portfolio Stress Lab",
+    path: "/research/portfolio-stress-lab",
+    group: "route",
+    template: "PortfolioStressLab",
+    action: async (page) => {
+      await page.getByRole("heading", { name: "Portfolio Stress Lab", exact: true }).waitFor();
+    },
+  },
+  {
     id: "11-market-weather-single-now",
     name: "Market Weather — single — Now",
     path: "/market-weather?symbol=SPY&timeframe=1D&bars=365",

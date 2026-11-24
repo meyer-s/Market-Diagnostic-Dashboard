@@ -26,6 +26,7 @@ const EnergyIndex = lazy(() => import("../pages/EnergyIndex"));
 const RealEstateDiagnostic = lazy(() => import("../pages/RealEstateDiagnostic"));
 const BlsReleaseLens = lazy(() => import("../features/bls/BlsReleaseLens"));
 const DollarParticipation = lazy(() => import("../pages/DollarParticipation"));
+const PortfolioStressLab = lazy(() => import("../pages/PortfolioStressLab"));
 
 type NavGroup = "primary" | "tools" | "footer";
 type ToolGroup = "market-views" | "asset-classes" | "research";
@@ -120,6 +121,7 @@ export const routeRegistry: AppRouteDefinition[] = [
   { path: "/stock-analysis", label: "Stock Analysis", analyticsName: "Stock Analysis", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/stock-analysis", element: <StockAnalysis /> },
   { path: "/institutional-flow", label: "Volume & Price Pressure", analyticsName: "Volume & Price Pressure", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/institutional-flow", element: <InstitutionalFlow /> },
   { path: "/dollar-participation", label: "Dollar Participation", analyticsName: "Dollar Participation", navGroup: "tools", toolGroup: "research", visible: true, activeMatch: "/dollar-participation", element: <DollarParticipation /> },
+  { path: "/research/portfolio-stress-lab", label: "Portfolio Stress Lab", analyticsName: "Portfolio Stress Lab", navGroup: "tools", toolGroup: "research", visible: true, activeMatch: "/research/portfolio-stress-lab", element: <PortfolioStressLab /> },
   { path: "/market-weather", label: "Market Field Language", analyticsName: "Market Field Language", navGroup: "tools", toolGroup: "research", visible: true, activeMatch: "/market-weather", element: <MarketWeatherRadar /> },
   { path: "/secret/options", analyticsName: "Secret Options", element: <SecretOptions /> },
   { path: "/tools/recap", label: "Recap", analyticsName: "Recap", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/tools/recap", element: <RecapIndex /> },
