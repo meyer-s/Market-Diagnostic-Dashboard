@@ -10,6 +10,9 @@ const GA_SCRIPT_ID = "google-analytics-gtag";
 let initialized = false;
 let lastTrackedPath = "";
 
+const isSharedScenario = () => window.location.pathname.startsWith('/s/') ||
+  (window.location.pathname === '/research/portfolio-stress-lab' && window.location.hash.startsWith('#scenario='));
+
 const getMeasurementId = () => (import.meta.env.VITE_GA_ID || DEFAULT_GA_ID).trim();
 
 const getGtag = () => (window as any).gtag as ((...args: unknown[]) => void) | undefined;
@@ -24,7 +27,7 @@ export function initializeAnalytics(): void {
     return;
   }
 
-  if (initialized) {
+  if (initialized || isSharedScenario()) {
     return;
   }
 
@@ -61,6 +64,7 @@ export function initializeAnalytics(): void {
  * Track a page view
  */
 export function trackPageView(path: string, title: string): void {
+  if (isSharedScenario()) return;
   const normalizedPath = path || `${window.location.pathname}${window.location.search}${window.location.hash}`;
   if (lastTrackedPath === normalizedPath) {
     return;
@@ -82,6 +86,7 @@ export function trackPageView(path: string, title: string): void {
  * Track a custom event
  */
 export function trackEvent(eventName: string, eventData?: Record<string, any>): void {
+  if (isSharedScenario()) return;
   const gtag = getGtag();
   if (gtag) {
     gtag('event', eventName, eventData || {});

@@ -25,14 +25,15 @@ function resultCheck(settings: Settings) {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-export function scenarioLink(settings: Settings, hidden: string[], retrieved: string | null) {
-  const snapshot: Scenario = {
+export function scenarioPayload(settings: Settings, hidden: string[], retrieved: string | null, original: Scenario | null = null) {
+  const unchanged = original && JSON.stringify(original.settings) === JSON.stringify(settings) &&
+    JSON.stringify(original.hidden) === JSON.stringify(hidden);
+  const snapshot: Scenario = unchanged ? original : {
     version: MODEL_VERSION, captured: new Date().toISOString(), retrieved,
     settings: E.sanitize(settings), hidden, resultCheck: resultCheck(settings),
   };
   const bytes = new TextEncoder().encode(JSON.stringify(snapshot));
-  const encoded = btoa(String.fromCharCode(...bytes)).split('+').join('-').split('/').join('_').replace(/=+$/,'');
-  return window.location.origin + window.location.pathname + SCENARIO_PREFIX + encoded;
+  return btoa(String.fromCharCode(...bytes)).split('+').join('-').split('/').join('_').replace(/=+$/,'');
 }
 
 export function readScenario(hash: string): Scenario | null {

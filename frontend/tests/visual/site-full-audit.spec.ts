@@ -178,6 +178,14 @@ const baseTargets: AuditTarget[] = [
     template: "DollarParticipation",
   },
   {
+    id: "portfolio-scenario-invalid-link",
+    name: "Invalid portfolio scenario link",
+    path: "/s/invalid",
+    group: "error",
+    template: "portfolio-scenario",
+    action: async (page) => { await expect(page.getByRole("heading", { name: "Scenario could not be opened" })).toBeVisible(); },
+  },
+  {
     id: "10c-portfolio-stress-lab",
     name: "Portfolio Stress Lab",
     path: "/research/portfolio-stress-lab",

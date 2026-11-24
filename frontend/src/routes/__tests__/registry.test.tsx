@@ -86,6 +86,7 @@ describe("route registry", () => {
       "utf8",
     );
     const markerByRoute: Record<string, string> = {
+      "/s/:shareId": 'path: "/s/invalid"',
       "/indicators/:code": "path: `/indicators/${code}`",
       "/stock-analysis/:symbol": 'path: "/stock-analysis/SPY"',
       "/tools/recap/:slug": "path: `/tools/recap/${post.slug}`",

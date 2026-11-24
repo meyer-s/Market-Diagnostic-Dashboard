@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import Dialog from "../components/ui/Dialog";
 import ScenarioAudit from "../features/portfolioStress/ScenarioAudit";
 import TickerField, {type TickerQuote} from "../features/portfolioStress/TickerField";
-import {readScenario, scenarioLink, type Scenario} from "../features/portfolioStress/scenario";
+import {readScenario, scenarioPayload, SCENARIO_PREFIX, type Scenario} from "../features/portfolioStress/scenario";
 import { CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import PageHeader from "../components/ui/PageHeader";
 import FormField from "../components/ui/FormField";
@@ -12,6 +12,7 @@ import DataScroller from "../components/ui/DataScroller";
 import DetailsDisclosure from "../components/ui/DetailsDisclosure";
 import EvidenceStateNotice from "../components/ui/EvidenceStateNotice";
 import AccessibleChartFrame from "../components/ui/AccessibleChartFrame";
+import {apiFetch} from "../utils/apiUtils";
 import { useApi } from "../hooks/useApi";
 import { commonGridProps, commonXAxisProps, commonYAxisProps, commonTooltipStyle } from "../utils/chartUtils";
 import { formatDate, formatDateTime } from "../utils/styleUtils";
@@ -29,11 +30,27 @@ function initial(){try{return E.sanitize({growth:'live',...JSON.parse(localStora
 
 export default function PortfolioStressLab(){
   const {hash} = useLocation();
+  const {shareId} = useParams();
+  return shareId ? <ShortScenario key={shareId} id={shareId}/> : <ScenarioView hash={hash}/>;
+}
+
+const workspacePath = '/research/portfolio-stress-lab';
+
+function ShortScenario({id}:{id:string}) {
+  const valid = /^[a-zA-Z0-9_-]{16}$/.test(id);
+  const {data,error,refetch} = useApi<{payload:string}>(valid ? '/portfolio-stress/shares/'+id : '');
+  if (!valid || error) return <div className="page-shell space-y-3"><PageHeader title="Scenario could not be opened" description={error || 'Invalid scenario link.'}/>
+    {valid&&<button className="field-button field-button-secondary" onClick={refetch}>Retry</button>} <a className="underline" href={workspacePath}>Open live workspace</a></div>;
+  if (!data) return <div className="page-shell" role="status">Loading shared scenario…</div>;
+  return <ScenarioView hash={SCENARIO_PREFIX+data.payload}/>;
+}
+
+function ScenarioView({hash}:{hash:string}) {
   const opened = useMemo(() => {
     try { return {snapshot:readScenario(hash), error:''}; }
     catch (err) { return {snapshot:null, error:err instanceof Error ? err.message : 'Invalid scenario link.'}; }
   }, [hash]);
-  if (opened.error) return <div className="page-shell"><PageHeader title="Scenario could not be opened" description={opened.error}/><a className="field-button field-button-secondary" href={window.location.pathname}>Open live workspace</a></div>;
+  if (opened.error) return <div className="page-shell"><PageHeader title="Scenario could not be opened" description={opened.error}/><a className="field-button field-button-secondary" href={workspacePath}>Open live workspace</a></div>;
   return <Lab key={hash} snapshot={opened.snapshot}/>;
 }
 
@@ -41,7 +58,9 @@ function Lab({snapshot}:{snapshot:Scenario|null}){
   const [settings,setSettings]=useState<Settings>(()=>snapshot?.settings??initial());
   const [notice,setNotice]=useState('');
   const [shareUrl,setShareUrl]=useState('');
-  const closeShare=useCallback(()=>{setShareUrl('');setNotice('');},[]);
+  const [draft,setDraft]=useState('');
+  const [saving,setSaving]=useState(false);
+  const closeShare=useCallback(()=>{if(!saving){setDraft('');setShareUrl('');setNotice('');}},[saving]);
   const [hidden,setHidden]=useState<string[]>(()=>snapshot?.hidden??[]);
   const {data,loading,error,refetch}=useApi<Payload>(snapshot?'':'/portfolio-stress/assumptions',{timeoutMs:90000});
   const endpoint=(ticker:string)=>snapshot||E.ASSETS[ticker]?'':'/portfolio-stress/ticker/'+encodeURIComponent(ticker);
@@ -80,18 +99,28 @@ function Lab({snapshot}:{snapshot:Scenario|null}){
   const sourceState=loading?'loading':error?'error':data?.status==='current'?'complete':data?.status==='stale'?'stale':'partial';
   const table=<table className="w-full min-w-[42rem] text-sm"><thead><tr><th className={cell+' text-left'}>Portfolio</th><th className={cell}>{endYear} value</th><th className={cell}>{2026+state.horizon} ending</th><th className={cell}>Drawdown</th><th className={cell}>Tax paid</th><th className={cell}>Rebalance years</th></tr></thead><tbody>{results.map(p=><tr key={p.id} className={p.id===focus.id?'bg-stealth-800/60':''}><th className={cell+' text-left'}><button className="text-left font-medium hover:underline" onClick={()=>patch({selected:p.id})}>{p.label}</button></th><td className={cell}>{currency(p.sim.shockEnd[dollars])}</td><td className={cell}>{currency(p.sim.end[dollars])}</td><td className={cell}>{percent(p.sim.maxDrawdown)}</td><td className={cell}>{currency(p.sim.end.taxes)}</td><td className={cell+' max-w-48 text-xs'}>{p.sim.rebalanceYears.join(', ')||'None'}</td></tr>)}</tbody></table>;
   return <div className="page-shell space-y-4 [&_.form-field]:min-w-0 [&_.form-field_input]:min-w-0 [&_.form-field_select]:min-w-0 [&_.form-field_select]:w-full">
-    <PageHeader kicker="Research · portfolio scenarios" title="Portfolio Stress Lab" description="Adjust a portfolio’s stock mix and stress window to see how its projected balance changes." actions={<><button className="field-button field-button-secondary" onClick={()=>{setSettings(E.sanitize({...E.DEFAULTS,growth:'live'}));setHidden([]);}}>Reset</button><button className="field-button field-button-secondary" onClick={()=>{setNotice('');setShareUrl(scenarioLink(state,hidden,snapshot?.retrieved??data?.retrieved_at??null));}}>Share scenario</button></>}/>
-    <Dialog open={Boolean(shareUrl)} onClose={closeShare} title="Share scenario" description="Anyone with this link can see the starting balance, contributions, tax assumptions, tickers, and captured inputs.">
-      <FormField label="Scenario link"><input className="w-full px-2" value={shareUrl} readOnly onFocus={e=>e.target.select()}/></FormField>
-      <button className="field-button field-button-secondary mt-3" onClick={async()=>{
-        try {await navigator.clipboard.writeText(shareUrl);setNotice('Scenario link copied.');}
-        catch {setNotice('Select and copy the link above.');}
-      }}>Copy scenario link</button>
+    <PageHeader kicker="Research · portfolio scenarios" title="Portfolio Stress Lab" description="Adjust a portfolio’s stock mix and stress window to see how its projected balance changes." actions={<><button className="field-button field-button-secondary" onClick={()=>{setSettings(E.sanitize({...E.DEFAULTS,growth:'live'}));setHidden([]);}}>Reset</button><button className="field-button field-button-secondary" onClick={()=>{setNotice('');setShareUrl('');setDraft(scenarioPayload(state,hidden,snapshot?.retrieved??data?.retrieved_at??null,snapshot));}}>Share scenario</button></>}/>
+    <Dialog open={Boolean(draft)} onClose={closeShare} title="Share scenario" description="Creating a short link saves this snapshot on Market Diagnostic Tool. Anyone with the link can see its balance, contributions, tax assumptions, tickers, and captured inputs.">
+      {shareUrl&&<FormField label="Scenario link"><input className="w-full px-2" value={shareUrl} readOnly onFocus={e=>e.target.select()}/></FormField>}
+      <button className="field-button field-button-secondary mt-3" disabled={saving} onClick={async()=>{
+        let link=shareUrl;
+        setSaving(true); setNotice('');
+        try {
+          if(!link){
+            const {id}=await apiFetch<{id:string}>('/portfolio-stress/shares',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload:draft})});
+            link=window.location.origin+'/s/'+id;
+            setShareUrl(link);
+          }
+          try {await navigator.clipboard.writeText(link);setNotice('Short link copied.');}
+          catch {setNotice('Select and copy the short link above.');}
+        } catch {setNotice('Could not save the scenario. Try again.');}
+        finally {setSaving(false);}
+      }}>{saving?'Saving…':shareUrl?'Copy short link':'Create and copy short link'}</button>
       {notice&&<p role="status">{notice}</p>}
     </Dialog>
     {snapshot&&<section className="surface-card space-y-2 p-4"><h2 className="chart-frame-title">Shared scenario</h2>
       <p className="text-sm">Captured {formatDateTime(snapshot.captured)}. Model v{snapshot.version} reproduced the saved annual results ({snapshot.resultCheck}). Edits use the captured inputs. Share again to save a variation.</p>
-      <a className="underline" href={window.location.pathname}>Open live workspace</a>
+      <a className="underline" href={workspacePath}>Open live workspace</a>
     </section>}
     <div className="grid min-w-0 gap-4 md:grid-cols-2">
       <section className="surface-card min-w-0 space-y-3 p-4 sm:p-5" aria-label="Focused portfolio allocation">

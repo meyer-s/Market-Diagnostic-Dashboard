@@ -1,6 +1,6 @@
 # Portfolio Stress Lab
 
-Research route: `/research/portfolio-stress-lab`. Public observations endpoint: `/portfolio-stress/assumptions` (through `/api` in the browser). No account holdings, broker actions, or portfolio amounts are sent to that endpoint.
+Research route: `/research/portfolio-stress-lab`. Public observations endpoint: `/portfolio-stress/assumptions` (through `/api` in the browser). The observations endpoint receives no portfolio amounts. Creating a short link explicitly saves the scenario on this site.
 
 ## Interface and calculations
 
@@ -26,7 +26,7 @@ Source rules: [IRS Publication 550](https://www.irs.gov/publications/p550), [NY 
 
 ## Sharing and review
 
-Share scenario captures all model settings (including dollar amounts), active distribution and inflation inputs with observation dates, chart visibility, snapshot time and model version in the URL fragment. The reader recalculates all four portfolios and checks annual nominal and real values, basis, taxes, estimated liquidation tax, maximum drawdown and rebalance years against the saved result fingerprint. This checks reproducibility. It does not authenticate an author. Shared views use captured inputs and leave the reader’s local workspace intact. A changed model that cannot reproduce a link displays an error. Update the model version when introducing incompatible calculation changes.
+Share scenario captures all model settings (including dollar amounts), active distribution and inflation inputs with observation dates, chart visibility, snapshot time and model version in an immutable database snapshot. The public URL is /s/ followed by a 16-character identifier. Older self-contained fragment links still open and can be shortened without changing their captured inputs. The reader recalculates all four portfolios and checks annual nominal and real values, basis, taxes, estimated liquidation tax, maximum drawdown and rebalance years against the saved result fingerprint. This checks reproducibility. It does not authenticate an author. Shared views use captured inputs and leave the reader’s local workspace intact. A changed model that cannot reproduce a link displays an error. Update the model version when introducing incompatible calculation changes.
 
 Enter ticker accepts USD stocks and funds on the stock side and USD ETFs or mutual funds on the bond side. The public ticker lookup receives a symbol only. The user classifies the sleeve by choosing a benchmark. Current trailing distributions supply income when available. A custom bond uses its benchmark’s duration, convexity and corporate share, with an independently editable state-tax exemption starting at zero. Custom tickers use the benchmark’s preset forward return in manual growth modes. The scenario audit displays active income sources, dates, annual pre-tax sleeve returns, inflation, cash contributions, taxes and ending balances.
 
