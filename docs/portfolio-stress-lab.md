@@ -23,3 +23,11 @@ The data-linked scenario assumes constant equity valuations: stock return = dist
 - `cd frontend && pnpm build`
 
 Source rules: [IRS Publication 550](https://www.irs.gov/publications/p550), [NY IT-225](https://www.tax.ny.gov/forms/current-forms/it/it225i.htm), and each on-page observation link. Fund tax exemptions, lot holding periods, loss offsets, return of capital, and actual Roth eligibility are outside this simplified scenario model.
+
+## Sharing and review
+
+Share scenario captures all model settings (including dollar amounts), active distribution and inflation inputs with observation dates, chart visibility, snapshot time and model version in the URL fragment. The reader recalculates all four portfolios and checks annual nominal and real values, basis, taxes, estimated liquidation tax, maximum drawdown and rebalance years against the saved result fingerprint. This checks reproducibility. It does not authenticate an author. Shared views use captured inputs and leave the reader’s local workspace intact. A changed model that cannot reproduce a link displays an error. Update the model version when introducing incompatible calculation changes.
+
+Enter ticker accepts USD stocks and funds on the stock side and USD ETFs or mutual funds on the bond side. The public ticker lookup receives a symbol only. The user classifies the sleeve by choosing a benchmark. Current trailing distributions supply income when available. A custom bond uses its benchmark’s duration, convexity and corporate share, with an independently editable state-tax exemption starting at zero. Custom tickers use the benchmark’s preset forward return in manual growth modes. The scenario audit displays active income sources, dates, annual pre-tax sleeve returns, inflation, cash contributions, taxes and ending balances.
+
+The 2000–02 dot-com analogue uses the S&P 500 price-index drawdown of 49.1% for both equity benchmarks. From March 24, 2000 to October 9, 2002 the ten-year Treasury yield changed by −259 bp and the Baa spread over Treasuries by +177 bp. The selected start and trough determine how these cumulative moves enter the simulation. The audit links to the underlying historical series and identifies NOBL’s later launch.

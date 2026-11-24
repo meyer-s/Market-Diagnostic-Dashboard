@@ -64,14 +64,14 @@ test('cash contributions do not conceal investment drawdown',()=>{
   const b=E.simulate(p('voo'),settings({monthly:100000,taxMode:'roth'}));
   near(a.maxDrawdown,b.maxDrawdown,1e-12);near(a.maxDrawdown,-.509,1e-12);
 });
-test('972 scenario combinations stay finite, positive, and preserve allocations on rebalance',()=>{
+test('1,080 scenario combinations stay finite, positive, and preserve allocations on rebalance',()=>{
   let count=0;
   for(const regimeKey of Object.keys(E.REGIMES))for(const severity of [0,100,150])for(const growth of ['ai','conservative','custom'])for(const taxMode of ['ny_taxable','roth'])for(const rebalance of ['none','annual','threshold5'])for(const horizon of [4,10]){
     const s=settings({regimeKey,severity,growth,taxMode,rebalance,horizon,monthly:500});
     for(const portfolio of E.portfolios(s)){const sim=E.simulate(portfolio,s);assert.equal(sim.points.length,horizon+1);for(const pt of sim.points){assert.ok(Number.isFinite(pt.nominal)&&pt.nominal>0);assert.ok(pt.basis>0);assert.ok(pt.taxes>=0);if(pt.rebalanced)for(const k of Object.keys(portfolio.weights))near(pt.sleeves[k]/pt.nominal,portfolio.weights[k],1e-12);}if(taxMode==='roth')near(sim.end.taxes,0);}
     count++;
   }
-  assert.equal(count,972);
+  assert.equal(count,1080);
 });
 test('invalid persisted values are constrained before reaching the model',()=>{
   const s=E.sanitize({regimeKey:'<script>',initial:-1,monthly:Infinity,horizon:999,customVOO:-300});
@@ -145,4 +145,22 @@ test('custom is always available and saved mixes survive the removal of fixed al
   const saved = E.sanitize({selected: 'mix26_74i', customEnabled: true, stock: 'VOO', bond: 'GOVT', equityPct: 42});
   assert.equal(saved.selected, 'custom');
   assert.deepEqual([saved.stock, saved.bond, saved.equityPct], ['VOO', 'GOVT', 42]);
+});
+
+test('custom tickers keep their own income and inherit only the chosen benchmark mechanics', () => {
+  const s = E.sanitize({stock:'VTI', bond:'AGG', stockProxy:'NOBL', bondProxy:'BND',
+    growth:'live', regimeKey:'dotcom2000', liveInputs:{
+      asset_yields:{VTI:{value:.016},AGG:{value:.041}}, inflation_long:{value:.025}
+    }});
+  assert.deepEqual(E.portfolios(s).at(-1).weights,{VTI:.36,AGG:.64});
+  near(E.forward(s).VTI,.016+.025+.03);
+  near(E.forward(s).AGG,.041);
+  near(E.assets(s).AGG.duration,E.ASSETS.BND.duration);
+  near(E.assets(s).BND.yield,E.ASSETS.BND.yield);
+  near(E.taxRate('AGG',s),.305);
+  const twoYear = (1+E.annualReturn('VTI',1,s))*(1+E.annualReturn('VTI',2,s))-1;
+  near(twoYear,-.491);
+  near(E.bondDecomposition('AGG',s).duration,-5.9*(-.0259));
+  near(E.bondDecomposition('AGG',s).credit,-5.9*.0177*.30);
+  assert.ok(Number.isFinite(E.simulate(E.portfolios(s).at(-1),s).end.real));
 });

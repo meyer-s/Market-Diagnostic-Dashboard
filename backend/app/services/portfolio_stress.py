@@ -7,6 +7,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
 import math
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -212,3 +213,22 @@ def get_portfolio_assumptions() -> dict:
         payload = {"schema_version": 1, "retrieved_at": now.isoformat(), "status": "current" if required.issubset(available) else "partial", "observations": observations, "inputs": inputs, "cache_age_seconds": 0, "refresh_interval_seconds": TTL, "limits": ["Trailing cash distributions are income proxies, not SEC yields or yield to maturity.", "Durations, convexities, corporate shares, stress shocks, and equity real growth remain manual assumptions.", "Inflation expectations are forecasts; market breakevens include risk and liquidity premia.", "No short-horizon trend score or trailing price return is extrapolated into a long-term return forecast."]}
         store_response_snapshot(CACHE_KEY, payload)
         return payload
+
+
+@lru_cache(maxsize=256)
+def lookup_ticker(symbol: str, quarter_hour: int) -> dict:
+    """Cache a bounded set of lookups per worker and recheck them each quarter hour."""
+    now = datetime.now(timezone.utc)
+    fund = yf.Ticker(symbol)
+    frame = fund.history(period="2y", auto_adjust=False, actions=True, timeout=12)
+    if frame is None or frame.empty:
+        return {"symbol": symbol, "available": False}
+    metadata = fund.get_history_metadata() or {}
+    if (metadata.get("symbol", "").upper() != symbol or metadata.get("currency") != "USD"
+            or metadata.get("instrumentType") not in {"ETF", "EQUITY", "MUTUALFUND"}):
+        return {"symbol": symbol, "available": False}
+    value, as_of = distribution_from_history(frame, now)
+    income = observation(f"{symbol}_distribution", f"{symbol} · trailing cash distribution yield",
+                         value, as_of, "Yahoo Finance", f"https://finance.yahoo.com/quote/{symbol}/history/",
+                         now, 7, kind="income_proxy")
+    return {"symbol": symbol, "available": True, "instrument_type": metadata["instrumentType"], "income": income}

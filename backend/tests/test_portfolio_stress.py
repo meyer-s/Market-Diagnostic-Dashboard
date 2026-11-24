@@ -97,3 +97,33 @@ def test_partial_provider_outage_returns_safe_dated_coverage(monkeypatch):
     assert result["inputs"]["asset_yields"] == {}
     assert "SECRET" not in json.dumps(result)
     assert all(row["status"] == "unavailable" for row in result["observations"] if row["id"].endswith("distribution"))
+
+
+def test_custom_ticker_lookup_uses_symbol_metadata_and_observed_income(monkeypatch):
+    symbol = "TEST"
+    dates = pd.date_range("2024-11-01", "2026-11-24", freq="D")
+    frame = pd.DataFrame({"Close": 100., "Dividends": 0.}, index=dates)
+    frame.loc[dates[-12], "Dividends"] = 3.5
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz)
+
+    monkeypatch.setattr(model, "datetime", FixedClock)
+    meta = {"symbol": symbol, "instrumentType": "ETF", "currency": "USD"}
+
+    class Fund:
+        def history(self, **kwargs):
+            return frame
+
+        def get_history_metadata(self):
+            return meta
+
+    monkeypatch.setattr(model.yf, "Ticker", lambda _: Fund())
+    lookup = model.lookup_ticker.__wrapped__
+    result = lookup(symbol, 0)
+    assert result["available"] and result["income"]["value"] == pytest.approx(3.5)
+    for key, value in (("currency", "EUR"), ("instrumentType", "FUTURE"), ("symbol", "MISMATCH")):
+        with monkeypatch.context() as patch:
+            patch.setitem(meta, key, value)
+            assert not lookup(symbol, 0)["available"]
