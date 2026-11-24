@@ -47,10 +47,11 @@ def test_stale_and_retrieval_dates_remain_distinct():
 
 
 def test_only_current_inputs_enter_the_model_and_forecast_precedence_is_explicit():
-    inputs = model.build_inputs([row("MICH", 4), row("EXPINF10YR", 2.3), row("T5YIE", 2.5), row("BND_distribution", 4.8), row("IEF_distribution", 5, status="stale"), row("VOO_distribution", None)])
+    inputs = model.build_inputs([row("MICH", 4), row("EXPINF10YR", 2.3), row("T5YIE", 2.5), row("BND_distribution", 4.8), row("GOVT_distribution", 3.8), row("IEF_distribution", 5, status="stale"), row("VOO_distribution", None)])
     assert inputs["inflation_near"]["source_id"] == "MICH"
     assert inputs["inflation_long"]["value"] == pytest.approx(.023)
     assert inputs["asset_yields"]["BND"]["value"] == pytest.approx(.048)
+    assert inputs["asset_yields"]["GOVT"]["value"] == pytest.approx(.038)
     assert "IEF" not in inputs["asset_yields"]
     assert "VOO" not in inputs["asset_yields"]
 
@@ -92,7 +93,7 @@ def test_partial_provider_outage_returns_safe_dated_coverage(monkeypatch):
     monkeypatch.setattr(model, "_fund", broken)
     result = model.get_portfolio_assumptions()
     assert result["status"] == "partial"
-    assert len(result["observations"]) == 21
+    assert len(result["observations"]) == 23
     assert result["inputs"]["asset_yields"] == {}
     assert "SECRET" not in json.dumps(result)
     assert all(row["status"] == "unavailable" for row in result["observations"] if row["id"].endswith("distribution"))

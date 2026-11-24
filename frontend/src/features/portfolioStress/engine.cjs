@@ -11,11 +11,13 @@ const PortfolioEngine = (() => {
     depression1929: {name:'1929–32 · Depression',group:'Historical',equity:-.640,dividend:-.520,rates:-300,spreads:500,desc:'An illustrative extreme deflation and credit stress scenario compressed into two modeled years.'},
     railroad1873: {name:'1873 · Railroad crash',group:'Historical',equity:-.548,dividend:-.385,rates:-200,spreads:450,desc:'An illustrative capital-spending bust with equity losses, credit stress, and falling sovereign yields.'}
   };
+  const BONDS = ['BND', 'IEF', 'GOVT'];
   const ASSETS = {
     VOO:{yield:.013,duration:0,convexity:0,credit:0},
     NOBL:{yield:.021,duration:0,convexity:0,credit:0},
     BND:{yield:.051,duration:5.9,convexity:.45,credit:.30},
     IEF:{yield:.0486,duration:6.8,convexity:.56,credit:0},
+    GOVT:{yield:.0378,duration:5.5,convexity:0,credit:0},
     BIICX:{yield:.052,bondYield:.054,duration:4.5,convexity:.30,credit:.77}
   };
   const PORTFOLIOS = [
@@ -26,11 +28,11 @@ const PortfolioEngine = (() => {
     {id:'mix26_74b',label:'26% NOBL / 74% BND',detail:'Dividend equity + aggregate bonds',color:'#f18cc0',weights:{NOBL:.26,BND:.74}},
     {id:'mix26_74i',label:'26% NOBL / 74% IEF',detail:'Dividend equity + Treasury bonds',color:'#e7ce6c',weights:{NOBL:.26,IEF:.74}}
   ];
-  const DEFAULTS = {shockStart:2027,shockTrough:2028,regimeKey:'gfc2008',severity:100,growth:'ai',customVOO:8.5,customNOBL:8,customBND:5,customIEF:4.76,customBIICX:6.4,rebalance:'threshold5',taxMode:'ny_taxable',monthly:0,horizon:10,dollars:'nominal',scale:'linear',selected:'mix36_64',initial:100000,fedOrd:24,fedGains:15,ny:6.5,niit:0,bndExempt:0,iefExempt:100,biicxExempt:0,inflation:2,customEnabled:false,equityPct:36,stock:'NOBL',bond:'BND',useLive:true,realGrowth:3,liveInputs:null};
+  const DEFAULTS = {shockStart:2027,shockTrough:2028,regimeKey:'gfc2008',severity:100,growth:'ai',customVOO:8.5,customNOBL:8,customBND:5,customIEF:4.76,customGOVT:3.78,customBIICX:6.4,rebalance:'threshold5',taxMode:'ny_taxable',monthly:0,horizon:10,dollars:'nominal',scale:'linear',selected:'mix36_64',initial:100000,fedOrd:24,fedGains:15,ny:6.5,niit:0,bndExempt:0,iefExempt:100,govtExempt:99.9,biicxExempt:0,inflation:2,customEnabled:false,equityPct:36,stock:'NOBL',bond:'BND',useLive:true,realGrowth:3,liveInputs:null};
   const clamp = (v,min,max) => Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):min));
   function sanitize(raw={}) {
     const s={...DEFAULTS,shockStart:2027,shockTrough:2028};
-    for(const [k, choices] of Object.entries({regimeKey:Object.keys(REGIMES),growth:['ai','conservative','custom','live'],stock:['VOO','NOBL'],bond:['BND','IEF'],rebalance:['none','annual','threshold5'],taxMode:['ny_taxable','roth'],horizon:[4,10],dollars:['nominal','real'],scale:['linear','log'],selected:[...PORTFOLIOS.map(p=>p.id),'custom']})) if(choices.includes(raw[k])) s[k]=raw[k];
+    for(const [k, choices] of Object.entries({regimeKey:Object.keys(REGIMES),growth:['ai','conservative','custom','live'],stock:['VOO','NOBL'],bond:BONDS,rebalance:['none','annual','threshold5'],taxMode:['ny_taxable','roth'],horizon:[4,10],dollars:['nominal','real'],scale:['linear','log'],selected:[...PORTFOLIOS.map(p=>p.id),'custom']})) if(choices.includes(raw[k])) s[k]=raw[k];
     s.customEnabled=raw.customEnabled===true||s.selected==='custom';s.useLive=raw.useLive!==false;
     s.shockStart=Math.round(clamp(raw.shockStart??2027,2027,2036));s.shockTrough=Math.max(s.shockStart,Math.round(clamp(raw.shockTrough??2028,2027,2036)));
     for(const [k,min,max] of [['equityPct',0,100],['realGrowth',-10,10]])if(raw[k]!==undefined)s[k]=clamp(raw[k],min,max);
@@ -40,7 +42,7 @@ const PortfolioEngine = (() => {
       for(const k of ['inflation_near','inflation_long']){const r=raw.liveInputs[k];if(r&&Number.isFinite(r.value)&&r.value>=-.05&&r.value<=.2)live[k]={value:r.value,as_of:String(r.as_of||'').slice(0,10),source_id:String(r.source_id||'').slice(0,50)};}
       s.liveInputs=live;
     }
-    for(const [k,min,max] of [['severity',0,150],['monthly',0,100000],['initial',100,1e8],['customVOO',-50,30],['customNOBL',-50,30],['customBND',-50,30],['customIEF',-50,30],['customBIICX',-50,30],['fedOrd',0,50],['fedGains',0,40],['ny',0,20],['niit',0,10],['bndExempt',0,100],['iefExempt',0,100],['biicxExempt',0,100],['inflation',0,15]]) if(raw[k]!==undefined) s[k]=clamp(raw[k],min,max);
+    for(const [k,min,max] of [['severity',0,150],['monthly',0,100000],['initial',100,1e8],['customVOO',-50,30],['customNOBL',-50,30],['customBND',-50,30],['customIEF',-50,30],['customGOVT',-50,30],['customBIICX',-50,30],['fedOrd',0,50],['fedGains',0,40],['ny',0,20],['niit',0,10],['bndExempt',0,100],['iefExempt',0,100],['govtExempt',0,100],['biicxExempt',0,100],['inflation',0,15]]) if(raw[k]!==undefined) s[k]=clamp(raw[k],min,max);
     return s;
   }
   function portfolios(s){
@@ -60,10 +62,10 @@ const PortfolioEngine = (() => {
     if(s.growth==='live'){
       const a=assets(s),inflation=inflationForYear(3,s),real=s.realGrowth/100;
       const VOO=a.VOO.yield+inflation+real,NOBL=a.NOBL.yield+inflation+real;
-      return {VOO,NOBL,BND:a.BND.yield,IEF:a.IEF.yield,BIICX:.4*VOO+.6*a.BND.yield};
+      return {VOO,NOBL,BND:a.BND.yield,IEF:a.IEF.yield,GOVT:a.GOVT.yield,BIICX:.4*VOO+.6*a.BND.yield};
     }
-    if(s.growth==='custom') return {VOO:s.customVOO/100,NOBL:s.customNOBL/100,BND:s.customBND/100,IEF:s.customIEF/100,BIICX:s.customBIICX/100};
-    return s.growth==='ai'?{VOO:.09,NOBL:.085,BND:.051,IEF:.0486,BIICX:.071}:{VOO:.065,NOBL:.072,BND:.051,IEF:.0486,BIICX:.06};
+    if(s.growth==='custom') return {VOO:s.customVOO/100,NOBL:s.customNOBL/100,BND:s.customBND/100,IEF:s.customIEF/100,GOVT:s.customGOVT/100,BIICX:s.customBIICX/100};
+    return s.growth==='ai'?{VOO:.09,NOBL:.085,BND:.051,IEF:.0486,GOVT:ASSETS.GOVT.yield,BIICX:.071}:{VOO:.065,NOBL:.072,BND:.051,IEF:.0486,GOVT:ASSETS.GOVT.yield,BIICX:.06};
   }
   function bondDecomposition(key,s) {
     const a=assets(s)[key],r=REGIMES[s.regimeKey],sev=s.regimeKey==='none'?0:s.severity/100;
@@ -91,7 +93,7 @@ const PortfolioEngine = (() => {
     if(s.taxMode==='roth')return 0;
     const extra=s.ny+s.niit;
     if(key==='VOO'||key==='NOBL')return (s.fedGains+extra)/100;
-    const exempt={BND:s.bndExempt,IEF:s.iefExempt,BIICX:s.biicxExempt}[key]/100;
+    const exempt={BND:s.bndExempt,IEF:s.iefExempt,GOVT:s.govtExempt,BIICX:s.biicxExempt}[key]/100;
     return (s.fedOrd+s.niit+s.ny*(1-exempt))/100;
   }
   function rebalance(values,basis,weights,gainsRate) {
@@ -130,6 +132,6 @@ const PortfolioEngine = (() => {
     }
     return {points,end:points.at(-1),shockEnd:points[Math.min(s.horizon,s.shockTrough-2026)],stressComplete:s.shockTrough<=2026+s.horizon,rebalanceYears:years,maxDrawdown:drawdown};
   }
-  return {REGIMES,ASSETS,PORTFOLIOS,DEFAULTS,sanitize,portfolios,assets,shockWeights,inflationForYear,forward,bondDecomposition,annualReturn,taxRate,rebalance,simulate};
+  return {REGIMES,BONDS,ASSETS,PORTFOLIOS,DEFAULTS,sanitize,portfolios,assets,shockWeights,inflationForYear,forward,bondDecomposition,annualReturn,taxRate,rebalance,simulate};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=PortfolioEngine;

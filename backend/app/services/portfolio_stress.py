@@ -19,9 +19,9 @@ from app.core.config import settings
 from app.services.endpoint_response_cache import load_response_snapshot, response_refresh_lock, store_response_snapshot
 from app.services.market_data.factory import get_market_data_provider
 
-CACHE_KEY = "portfolio-stress:assumptions:v1"
+CACHE_KEY = "portfolio-stress:assumptions:v2"
 TTL = 60 * 60
-TICKERS = ("VOO", "NOBL", "BND", "IEF", "BIICX")
+TICKERS = ("VOO", "NOBL", "BND", "IEF", "GOVT", "BIICX")
 SERIES = {
     "CPIAUCSL": ("CPI · seasonally adjusted · YoY", "index_yoy", 75),
     "PCEPI": ("PCE inflation · YoY", "index_yoy", 100),

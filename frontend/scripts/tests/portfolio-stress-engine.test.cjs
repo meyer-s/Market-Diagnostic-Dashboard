@@ -106,3 +106,25 @@ test('live inputs affect yields, taxes, inflation, and data-linked returns with 
   near(E.assets({...s,useLive:false}).BND.yield,.051);
   assert.equal(E.sanitize({...s,liveInputs:{asset_yields:{VOO:{value:Infinity}}}}).liveInputs.asset_yields.VOO,undefined);
 });
+
+test('GOVT keeps the chosen allocation and prices Treasury shocks with its own inputs', () => {
+  const state = E.sanitize({
+    selected: 'custom', stock: 'VOO', bond: 'GOVT', equityPct: 35,
+    growth: 'live', liveInputs: {asset_yields: {GOVT: {value: .04}}},
+  });
+  const mix = E.portfolios(state).at(-1);
+  assert.deepEqual(mix.weights, {VOO: .35, GOVT: .65});
+  near(E.forward(state).GOVT, .04);
+  near(E.forward({...state, useLive: false}).GOVT, .0378);
+  near(E.forward({...state, growth: 'custom', customGOVT: 4.5}).GOVT, .045);
+  const shock = E.bondDecomposition('GOVT', state);
+  near(shock.additive, 2 * .04 + 5.5 * .025);
+  near(E.taxRate('GOVT', {...state, govtExempt: 50}), .2725);
+  assert.ok(Number.isFinite(E.simulate(mix, state).end.nominal));
+  for (const growth of ['live', 'custom', 'ai', 'conservative']) {
+    const bondsOnly = {...state, equityPct: 0, growth, regimeKey: 'none', taxMode: 'roth'};
+    const fund = E.portfolios(bondsOnly).at(-1);
+    assert.deepEqual(fund.weights, {GOVT: 1});
+    near(E.simulate(fund, bondsOnly).end.nominal, state.initial * (1 + E.forward(bondsOnly).GOVT) ** state.horizon);
+  }
+});
