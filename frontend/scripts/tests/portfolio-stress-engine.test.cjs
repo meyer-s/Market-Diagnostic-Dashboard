@@ -68,7 +68,7 @@ test('972 scenario combinations stay finite, positive, and preserve allocations 
   let count=0;
   for(const regimeKey of Object.keys(E.REGIMES))for(const severity of [0,100,150])for(const growth of ['ai','conservative','custom'])for(const taxMode of ['ny_taxable','roth'])for(const rebalance of ['none','annual','threshold5'])for(const horizon of [4,10]){
     const s=settings({regimeKey,severity,growth,taxMode,rebalance,horizon,monthly:500});
-    for(const portfolio of E.PORTFOLIOS){const sim=E.simulate(portfolio,s);assert.equal(sim.points.length,horizon+1);for(const pt of sim.points){assert.ok(Number.isFinite(pt.nominal)&&pt.nominal>0);assert.ok(pt.basis>0);assert.ok(pt.taxes>=0);if(pt.rebalanced)for(const k of Object.keys(portfolio.weights))near(pt.sleeves[k]/pt.nominal,portfolio.weights[k],1e-12);}if(taxMode==='roth')near(sim.end.taxes,0);}
+    for(const portfolio of E.portfolios(s)){const sim=E.simulate(portfolio,s);assert.equal(sim.points.length,horizon+1);for(const pt of sim.points){assert.ok(Number.isFinite(pt.nominal)&&pt.nominal>0);assert.ok(pt.basis>0);assert.ok(pt.taxes>=0);if(pt.rebalanced)for(const k of Object.keys(portfolio.weights))near(pt.sleeves[k]/pt.nominal,portfolio.weights[k],1e-12);}if(taxMode==='roth')near(sim.end.taxes,0);}
     count++;
   }
   assert.equal(count,972);
@@ -79,8 +79,8 @@ test('invalid persisted values are constrained before reaching the model',()=>{
 });
 test('allocation slider endpoints are valid single-sleeve portfolios and preserve presets',()=>{
   for(const equityPct of [0,1,36,50,99,100]){
-    const s=E.sanitize({...E.DEFAULTS,customEnabled:true,equityPct,stock:'VOO',bond:'IEF'}),portfolios=E.portfolios(s),custom=portfolios.at(-1);
-    assert.equal(portfolios.length,7);near(Object.values(custom.weights).reduce((a,b)=>a+b),1);
+    const s=E.sanitize({...E.DEFAULTS,equityPct,stock:'VOO',bond:'IEF'}),portfolios=E.portfolios(s),custom=portfolios.at(-1);
+    assert.equal(portfolios.length,4);near(Object.values(custom.weights).reduce((a,b)=>a+b),1);
     for(const value of Object.values(custom.weights))assert.ok(value>0);
     assert.ok(Number.isFinite(E.simulate(custom,s).end.nominal));
     assert.equal(portfolios[0],E.PORTFOLIOS[0]);
@@ -127,4 +127,22 @@ test('GOVT keeps the chosen allocation and prices Treasury shocks with its own i
     assert.deepEqual(fund.weights, {GOVT: 1});
     near(E.simulate(fund, bondsOnly).end.nominal, state.initial * (1 + E.forward(bondsOnly).GOVT) ** state.horizon);
   }
+});
+
+test('custom is always available and saved mixes survive the removal of fixed allocations', () => {
+  const fresh = E.sanitize();
+  assert.equal(fresh.selected, 'custom');
+  assert.deepEqual(E.portfolios(fresh).map(p => p.id), ['voo', 'nobl', 'biicx', 'custom']);
+  for (const [selected, equityPct, bond] of [
+    ['mix36_64', 36, 'BND'], ['mix26_74b', 26, 'BND'], ['mix26_74i', 26, 'IEF'],
+  ]) {
+    const state = E.sanitize({selected, customEnabled: false, equityPct: 36, bond: 'BND'});
+    assert.equal(state.selected, 'custom');
+    assert.equal(state.equityPct, equityPct);
+    assert.equal(state.bond, bond);
+    assert.deepEqual(E.sanitize(state), state);
+  }
+  const saved = E.sanitize({selected: 'mix26_74i', customEnabled: true, stock: 'VOO', bond: 'GOVT', equityPct: 42});
+  assert.equal(saved.selected, 'custom');
+  assert.deepEqual([saved.stock, saved.bond, saved.equityPct], ['VOO', 'GOVT', 42]);
 });

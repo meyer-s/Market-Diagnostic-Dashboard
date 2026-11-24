@@ -17,7 +17,7 @@ type Observation={id:string;label:string;value:number|null;unit:string;as_of:str
 type Payload={status:string;retrieved_at:string|null;observations:Observation[];inputs:LiveInputs};
 const currency=(v:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(v);
 const percent=(v:number)=>`${(v*100).toFixed(1)}%`;
-const families:MetricFamily[]=['equity','volatility','rates','growth','sentiment','inflation','system'];
+const families:MetricFamily[]=['equity','volatility','rates','system'];
 const storageKey='portfolio-stress-lab-v1';
 const cell='border-b border-stealth-700 px-3 py-3 text-right tabular-nums';
 function initial(){try{return E.sanitize({...JSON.parse(localStorage.getItem(storageKey)||'{}'),liveInputs:null,growth:'live'});}catch{return E.sanitize({...E.DEFAULTS,growth:'live'});}}
@@ -42,7 +42,7 @@ export default function PortfolioStressLab(){
   const stock=Object.keys(focus.weights).find(k=>['NOBL','VOO'].includes(k))??state.stock;
   const bond=Object.keys(focus.weights).find(k=>E.BONDS.includes(k))??state.bond;
   const equity=focus.id==='custom'?state.equityPct:(focus.weights[stock]??0)*100;
-  const allocation=(change:Partial<Settings>)=>{patch({customEnabled:true,selected:'custom',stock,bond,equityPct:equity,...change});setHidden(h=>h.filter(id=>id!=='custom'));};
+  const allocation=(change:Partial<Settings>)=>{patch({selected:'custom',stock,bond,equityPct:equity,...change});setHidden(h=>h.filter(id=>id!=='custom'));};
   const endYear=Math.min(state.shockTrough,2026+state.horizon);
   const duration=state.shockTrough-state.shockStart+1;
   const sourceState=loading?'loading':error?'error':data?.status==='current'?'complete':data?.status==='stale'?'stale':'partial';
@@ -53,9 +53,9 @@ export default function PortfolioStressLab(){
     <div className="grid min-w-0 gap-4 md:grid-cols-2">
       <section className="surface-card min-w-0 space-y-3 p-4 sm:p-5" aria-label="Focused portfolio allocation">
         <h2 className="chart-frame-title">Portfolio allocation</h2>
-        <div className="grid gap-3 min-[440px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"><FormField label="Focused portfolio"><select className="min-w-0 w-full px-3 text-sm" value={state.selected} onChange={e=>patch({selected:e.target.value})}>{results.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></FormField><FormField label="Horizon"><select className="px-3 text-sm" value={state.horizon} onChange={e=>patch({horizon:Number(e.target.value)})}><option value={10}>10 years · 2036</option><option value={4}>4 years · 2030</option></select></FormField></div>
+        <div className="grid gap-3 min-[440px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"><FormField label="Focused portfolio"><select className="min-w-0 w-full px-3 text-sm" value={state.selected} onChange={e=>patch({selected:e.target.value})}>{results.map(p=><option key={p.id} value={p.id}>{p.id==='custom'?'Custom':p.label}</option>)}</select></FormField><FormField label="Horizon"><select className="px-3 text-sm" value={state.horizon} onChange={e=>patch({horizon:Number(e.target.value)})}><option value={10}>10 years · 2036</option><option value={4}>4 years · 2030</option></select></FormField></div>
         <div className="grid grid-cols-2 gap-3"><FormField label="Stocks"><select className="px-3" value={stock} disabled={focus.id==='biicx'} onChange={e=>allocation({stock:e.target.value})}><option>NOBL</option><option>VOO</option></select></FormField><FormField label="Bonds"><select className="px-3" value={bond} disabled={focus.id==='biicx'} onChange={e=>allocation({bond:e.target.value})}>{E.BONDS.map(ticker=><option key={ticker}>{ticker}</option>)}</select></FormField></div>
-        <FormField label={`Stock allocation · ${Math.round(equity)}% stocks / ${Math.round(100-equity)}% bonds`} hint={focus.id==='biicx'?'Choose an equity/bond preset to adjust allocation.':'Adjust to compare a custom mix with the presets.'}><input className="w-full accent-sky-400" type="range" min={0} max={100} step={1} value={equity} disabled={focus.id==='biicx'} onChange={e=>allocation({equityPct:Number(e.target.value)})}/></FormField>
+        <FormField label={`Stock allocation · ${Math.round(equity)}% stocks / ${Math.round(100-equity)}% bonds`} hint={focus.id==='biicx'?'Choose Custom to adjust the stock and bond mix.':undefined}><input className="w-full accent-sky-400" type="range" min={0} max={100} step={1} value={equity} disabled={focus.id==='biicx'} onChange={e=>allocation({equityPct:Number(e.target.value)})}/></FormField>
       </section>
       <section className="surface-card min-w-0 space-y-3 p-4 sm:p-5" aria-label="Scenario controls">
         <h2 className="chart-frame-title">Stress scenario</h2>

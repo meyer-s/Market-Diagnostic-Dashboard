@@ -24,18 +24,21 @@ const PortfolioEngine = (() => {
     {id:'voo',label:'VOO',detail:'S&P 500',color:'#65b5ff',weights:{VOO:1}},
     {id:'nobl',label:'NOBL',detail:'Dividend aristocrats',color:'#b4a1ff',weights:{NOBL:1}},
     {id:'biicx',label:'BIICX proxy',detail:'Illustrative multi-asset model',color:'#f4ad6f',weights:{BIICX:1}},
-    {id:'mix36_64',label:'36% NOBL / 64% BND',detail:'Dividend equity + aggregate bonds',color:'#5cddba',weights:{NOBL:.36,BND:.64}},
-    {id:'mix26_74b',label:'26% NOBL / 74% BND',detail:'Dividend equity + aggregate bonds',color:'#f18cc0',weights:{NOBL:.26,BND:.74}},
-    {id:'mix26_74i',label:'26% NOBL / 74% IEF',detail:'Dividend equity + Treasury bonds',color:'#e7ce6c',weights:{NOBL:.26,IEF:.74}}
   ];
-  const DEFAULTS = {shockStart:2027,shockTrough:2028,regimeKey:'gfc2008',severity:100,growth:'ai',customVOO:8.5,customNOBL:8,customBND:5,customIEF:4.76,customGOVT:3.78,customBIICX:6.4,rebalance:'threshold5',taxMode:'ny_taxable',monthly:0,horizon:10,dollars:'nominal',scale:'linear',selected:'mix36_64',initial:100000,fedOrd:24,fedGains:15,ny:6.5,niit:0,bndExempt:0,iefExempt:100,govtExempt:99.9,biicxExempt:0,inflation:2,customEnabled:false,equityPct:36,stock:'NOBL',bond:'BND',useLive:true,realGrowth:3,liveInputs:null};
+  const DEFAULTS = {shockStart:2027,shockTrough:2028,regimeKey:'gfc2008',severity:100,growth:'ai',customVOO:8.5,customNOBL:8,customBND:5,customIEF:4.76,customGOVT:3.78,customBIICX:6.4,rebalance:'threshold5',taxMode:'ny_taxable',monthly:0,horizon:10,dollars:'nominal',scale:'linear',selected:'custom',initial:100000,fedOrd:24,fedGains:15,ny:6.5,niit:0,bndExempt:0,iefExempt:100,govtExempt:99.9,biicxExempt:0,inflation:2,equityPct:36,stock:'NOBL',bond:'BND',useLive:true,realGrowth:3,liveInputs:null};
   const clamp = (v,min,max) => Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):min));
   function sanitize(raw={}) {
     const s={...DEFAULTS,shockStart:2027,shockTrough:2028};
     for(const [k, choices] of Object.entries({regimeKey:Object.keys(REGIMES),growth:['ai','conservative','custom','live'],stock:['VOO','NOBL'],bond:BONDS,rebalance:['none','annual','threshold5'],taxMode:['ny_taxable','roth'],horizon:[4,10],dollars:['nominal','real'],scale:['linear','log'],selected:[...PORTFOLIOS.map(p=>p.id),'custom']})) if(choices.includes(raw[k])) s[k]=raw[k];
-    s.customEnabled=raw.customEnabled===true||s.selected==='custom';s.useLive=raw.useLive!==false;
+    s.useLive=raw.useLive!==false;
     s.shockStart=Math.round(clamp(raw.shockStart??2027,2027,2036));s.shockTrough=Math.max(s.shockStart,Math.round(clamp(raw.shockTrough??2028,2027,2036)));
     for(const [k,min,max] of [['equityPct',0,100],['realGrowth',-10,10]])if(raw[k]!==undefined)s[k]=clamp(raw[k],min,max);
+    // Older browsers stored the focused preset separately from the editable mix.
+    if (raw.customEnabled !== true && ['mix36_64', 'mix26_74b', 'mix26_74i'].includes(raw.selected)) {
+      s.stock = 'NOBL';
+      s.bond = raw.selected === 'mix26_74i' ? 'IEF' : 'BND';
+      s.equityPct = raw.selected === 'mix36_64' ? 36 : 26;
+    }
     if(raw.liveInputs&&typeof raw.liveInputs==='object'){
       const live={asset_yields:{},inflation_near:null,inflation_long:null};
       for(const k of Object.keys(ASSETS)){const r=raw.liveInputs.asset_yields?.[k];if(r&&Number.isFinite(r.value)&&r.value>=0&&r.value<=.3)live.asset_yields[k]={value:r.value,as_of:String(r.as_of||'').slice(0,10),source_id:String(r.source_id||'').slice(0,50)};}
@@ -46,7 +49,6 @@ const PortfolioEngine = (() => {
     return s;
   }
   function portfolios(s){
-    if(!s.customEnabled)return PORTFOLIOS;
     const eq=s.equityPct/100,weights={};if(eq>0)weights[s.stock]=eq;if(eq<1)weights[s.bond]=1-eq;
     return [...PORTFOLIOS,{id:'custom',label:`Custom · ${Math.round(s.equityPct)}% ${s.stock} / ${Math.round(100-s.equityPct)}% ${s.bond}`,detail:'Your adjustable allocation',color:'#e9f4ff',weights}];
   }

@@ -4,7 +4,7 @@ Research route: `/research/portfolio-stress-lab`. Public observations endpoint: 
 
 ## Interface and calculations
 
-Six preserved presets and an additional adjustable stock/bond portfolio. The focused allocation slider ranges from 0% to 100%, with VOO/NOBL and BND/IEF/GOVT selectors. The original BIICX case remains a fixed, explicitly illustrative multi-asset stress proxy. Start and trough years independently control the stress window; the normalized geometric weights preserve the entered cumulative equity shock. Before and after the window the selected forward returns apply. An unfinished stress window is identified at the horizon.
+The adjustable stock/bond portfolio opens by default alongside VOO, NOBL, and BIICX proxy comparisons. The focused allocation slider ranges from 0% to 100%, with VOO/NOBL and BND/IEF/GOVT selectors. The original BIICX case remains a fixed, explicitly illustrative multi-asset stress proxy. Start and trough years independently control the stress window; the normalized geometric weights preserve the entered cumulative equity shock. Before and after the window the selected forward returns apply. An unfinished stress window is identified at the horizon.
 
 Month-end contributions, after-tax distribution reinvestment, average sleeve basis, simultaneous tax-funded rebalancing, cash-flow-adjusted drawdown, purchasing power, estimated final-sale tax, source-dated observations share the same dependency-free engine. The native React page reuses PageHeader, FormField, SegmentedControl, DataScroller, DetailsDisclosure, EvidenceStateNotice, AccessibleChartFrame, useApi, shared chart formatting, metric colors, and existing surface/stat/button classes. It adds no stylesheet, iframe, separate app header, or download flow.
 
