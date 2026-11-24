@@ -164,3 +164,39 @@ test('custom tickers keep their own income and inherit only the chosen benchmark
   near(E.bondDecomposition('AGG',s).credit,-5.9*.0177*.30);
   assert.ok(Number.isFinite(E.simulate(E.portfolios(s).at(-1),s).end.real));
 });
+
+test('delayed entry keeps cash and contributions through a horizon before entry', () => {
+  const s=settings({entryMode:'delayed',entryAnchor:'stress',shockStart:2031,entryDelay:6,
+    monthly:100,cashYield:0,horizon:4,rebalance:'annual'});
+  const sim=E.simulate(E.portfolios(s).at(-1),s);
+  near(sim.end.cash,104800); near(sim.end.nominal,104800); near(sim.end.basis,104800);
+  near(sim.end.unrealized,0); near(sim.end.entryPurchases,0); near(sim.maxDrawdown,0);
+  assert.deepEqual(sim.rebalanceYears,[]);
+  assert.equal(E.entrySchedule(s).start,54);
+});
+
+test('delayed entry buys at beginning of month and invests subsequent contributions at month-end', () => {
+  const s=settings({entryMode:'delayed',entryDelay:6,monthly:100,regimeKey:'none',taxMode:'roth',horizon:4});
+  const sim=E.simulate(p('voo'),s), monthlyRate=1.09**(1/12)-1;
+  near(sim.end.entryPurchases,100600);
+  near(sim.end.nominal,100600*(1+monthlyRate)**42+100*((1+monthlyRate)**42-1)/monthlyRate);
+});
+
+test('partial DCA retains unspent principal and compounds each purchase only after investment', () => {
+  const s=settings({entryMode:'dca',entryDelay:45,entryMonths:10,regimeKey:'none',taxMode:'roth',horizon:4});
+  const sim=E.simulate(p('voo'),s), factor=1.09**(1/12);
+  near(sim.end.cash,70000); near(sim.end.entryPurchases,30000);
+  near(sim.end.nominal,70000+10000*(factor+factor**2+factor**3));
+  near(sim.points[3].cash,100000);
+});
+
+test('cash yield and personal taxes reconcile while waiting; one immediate installment matches baseline', () => {
+  const s=settings({entryMode:'dca',entryDelay:120,cashYield:4,horizon:4,regimeKey:'none'});
+  const sim=E.simulate(p('voo'),s);
+  const monthlyInterest=1.04**(1/12)-1, taxRate=(s.fedOrd+s.ny+s.niit)/100;
+  const net=100000*(1+monthlyInterest*(1-taxRate))**48;
+  near(sim.end.cash,net); near(sim.end.taxes,(net-100000)*taxRate/(1-taxRate)); near(sim.end.basis,net);
+  const mix=E.portfolios(s).at(-1);
+  const immediate=E.simulate(mix,{...s,entryMode:'immediate'}), single=E.simulate(mix,{...s,entryDelay:0,entryMonths:1});
+  near(immediate.end.nominal,single.end.nominal); near(single.end.cash,0);
+});

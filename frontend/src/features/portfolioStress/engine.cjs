@@ -29,11 +29,11 @@ const PortfolioEngine = (() => {
     {id:'nobl',label:'NOBL',detail:'Dividend aristocrats',color:'#b4a1ff',weights:{NOBL:1}},
     {id:'biicx',label:'BIICX proxy',detail:'Illustrative multi-asset model',color:'#f4ad6f',weights:{BIICX:1}},
   ];
-  const DEFAULTS = {shockStart:2027,shockTrough:2028,regimeKey:'gfc2008',severity:100,growth:'ai',customVOO:8.5,customNOBL:8,customBND:5,customIEF:4.76,customGOVT:3.78,customBIICX:6.4,rebalance:'threshold5',taxMode:'ny_taxable',monthly:0,horizon:10,dollars:'nominal',scale:'linear',selected:'custom',initial:100000,fedOrd:24,fedGains:15,ny:6.5,niit:0,bndExempt:0,iefExempt:100,govtExempt:99.9,biicxExempt:0,inflation:2,equityPct:36,stock:'NOBL',bond:'BND',stockProxy:'VOO',bondProxy:'BND',customBondExempt:0,useLive:true,realGrowth:3,liveInputs:null};
+  const DEFAULTS = {shockStart:2027,shockTrough:2028,regimeKey:'gfc2008',severity:100,growth:'ai',customVOO:8.5,customNOBL:8,customBND:5,customIEF:4.76,customGOVT:3.78,customBIICX:6.4,rebalance:'threshold5',taxMode:'ny_taxable',monthly:0,horizon:10,dollars:'nominal',scale:'linear',selected:'custom',initial:100000,fedOrd:24,fedGains:15,ny:6.5,niit:0,bndExempt:0,iefExempt:100,govtExempt:99.9,biicxExempt:0,inflation:2,equityPct:36,stock:'NOBL',bond:'BND',stockProxy:'VOO',bondProxy:'BND',customBondExempt:0,useLive:true,realGrowth:3,liveInputs:null,entryMode:'immediate',entryAnchor:'projection',entryDelay:0,entryMonths:12,cashYield:0};
   const clamp = (v,min,max) => Math.max(min,Math.min(max,Number.isFinite(Number(v))?Number(v):min));
   function sanitize(raw={}) {
     const s={...DEFAULTS,shockStart:2027,shockTrough:2028};
-    for(const [k, choices] of Object.entries({regimeKey:Object.keys(REGIMES),growth:['ai','conservative','custom','live'],stockProxy:['VOO','NOBL'],bondProxy:BONDS,rebalance:['none','annual','threshold5'],taxMode:['ny_taxable','roth'],horizon:[4,10],dollars:['nominal','real'],scale:['linear','log'],selected:[...PORTFOLIOS.map(p=>p.id),'custom']})) if(choices.includes(raw[k])) s[k]=raw[k];
+    for(const [k, choices] of Object.entries({regimeKey:Object.keys(REGIMES),entryMode:['immediate','delayed','dca'],entryAnchor:['projection','stress'],growth:['ai','conservative','custom','live'],stockProxy:['VOO','NOBL'],bondProxy:BONDS,rebalance:['none','annual','threshold5'],taxMode:['ny_taxable','roth'],horizon:[4,10],dollars:['nominal','real'],scale:['linear','log'],selected:[...PORTFOLIOS.map(p=>p.id),'custom']})) if(choices.includes(raw[k])) s[k]=raw[k];
     const validSymbol = symbol => typeof symbol === 'string' && /^[A-Z][A-Z0-9.-]{0,9}$/.test(symbol);
     if (validSymbol(raw.stock) && !BONDS.includes(raw.stock) && raw.stock !== 'BIICX') s.stock = raw.stock;
     if (validSymbol(raw.bond) && !['VOO','NOBL','BIICX',s.stock].includes(raw.bond)) s.bond = raw.bond;
@@ -53,6 +53,9 @@ const PortfolioEngine = (() => {
       s.liveInputs=live;
     }
     for(const [k,min,max] of [['severity',0,150],['monthly',0,100000],['initial',100,1e8],['customVOO',-50,30],['customNOBL',-50,30],['customBND',-50,30],['customIEF',-50,30],['customGOVT',-50,30],['customBIICX',-50,30],['fedOrd',0,50],['fedGains',0,40],['ny',0,20],['niit',0,10],['bndExempt',0,100],['iefExempt',0,100],['govtExempt',0,100],['customBondExempt',0,100],['biicxExempt',0,100],['inflation',0,15]]) if(raw[k]!==undefined) s[k]=clamp(raw[k],min,max);
+    s.entryDelay = Math.round(clamp(raw.entryDelay ?? DEFAULTS.entryDelay,0,120));
+    s.entryMonths = Math.round(clamp(raw.entryMonths ?? DEFAULTS.entryMonths,1,120));
+    s.cashYield = clamp(raw.cashYield ?? 0,0,20);
     return s;
   }
   function portfolios(s){
@@ -134,32 +137,57 @@ const PortfolioEngine = (() => {
     for(const k of keys){const target=net*weights[k],sale=Math.max(0,values[k]-target),buy=Math.max(0,target-values[k]);nextValues[k]=target;nextBasis[k]=basis[k]*(1-sale/values[k])+buy;}
     return {values:nextValues,basis:nextBasis,tax};
   }
+  function entrySchedule(s) {
+    const start = s.entryMode === 'immediate' ? 0 :
+      s.entryDelay + (s.entryAnchor === 'stress' ? 12*(s.shockStart-2027) : 0);
+    const months = s.entryMode === 'dca' ? s.entryMonths : 1;
+    return {start, months, last:start+months-1};
+  }
   function simulate(portfolio,raw) {
     const s=sanitize(raw),keys=Object.keys(portfolio.weights),w=portfolio.weights,a=assets(s);
-    let values=Object.fromEntries(keys.map(k=>[k,s.initial*w[k]])),basis={...values};
+    const schedule = entrySchedule(s);
+    const immediate = s.entryMode === 'immediate';
+    let cash = immediate ? 0 : s.initial;
+    let installment = 0;
+    let entryPurchases = immediate ? s.initial : 0;
+    const monthlyCashRate = Math.expm1(Math.log1p(s.cashYield/100)/12);
+    const cashTaxRate = s.taxMode === 'roth' ? 0 : (s.fedOrd+s.ny+s.niit)/100;
+    let values=Object.fromEntries(keys.map(k=>[k,(immediate?s.initial:0)*w[k]])),basis={...values};
+    function invest(amount) {
+      for (const k of keys) {values[k]+=amount*w[k];basis[k]+=amount*w[k];}
+    }
     let taxes=0,distributionsTax=0,salesTax=0,contributions=0,inflation=1,index=1,peak=1,drawdown=0;
     const gainsRate=s.taxMode==='roth'?0:(s.fedGains+s.ny+s.niit)/100;
     const sum=o=>Object.values(o).reduce((a,b)=>a+b,0),years=[];
-    const point=(year,annualTax=0,rebalanced=false)=>({year,nominal:sum(values),real:sum(values)/inflation,taxes,annualTax,distributionsTax,salesTax,contributions,basis:sum(basis),unrealized:sum(values)-sum(basis),liquidationTax:keys.reduce((a,k)=>a+Math.max(0,values[k]-basis[k])*gainsRate,0),sleeves:{...values},sleeveBasis:{...basis},rebalanced,drawdown});
+    const point=(year,annualTax=0,rebalanced=false)=>({year,cash,entryPurchases,nominal:cash+sum(values),real:(cash+sum(values))/inflation,taxes,annualTax,distributionsTax,salesTax,contributions,basis:cash+sum(basis),unrealized:sum(values)-sum(basis),liquidationTax:keys.reduce((a,k)=>a+Math.max(0,values[k]-basis[k])*gainsRate,0),sleeves:{...values},sleeveBasis:{...basis},rebalanced,drawdown});
     const points=[point(2026)];
     for(let t=1;t<=s.horizon;t++) {
       const beforeTax=taxes;
       const factors=Object.fromEntries(keys.map(k=>[k,Math.pow(1+annualReturn(k,t,s),1/12)]));
       for(let m=0;m<12;m++) {
-        const begin=sum(values);
+        const month = (t-1)*12+m;
+        if (!immediate && month >= schedule.start && month <= schedule.last) {
+          if (month === schedule.start) installment = cash/schedule.months;
+          const buy = month === schedule.last ? cash : Math.min(installment,cash);
+          invest(buy); cash -= buy; entryPurchases += buy;
+        }
+        const begin=cash+sum(values);
+        const interest = cash*monthlyCashRate, cashTax=interest*cashTaxRate;
+        cash += interest-cashTax; taxes += cashTax; distributionsTax += cashTax;
         for(const k of keys){const dist=values[k]*a[k].yield/12,tax=dist*taxRate(k,s);values[k]=values[k]*factors[k]-tax;basis[k]+=dist-tax;taxes+=tax;distributionsTax+=tax;}
-        index*=sum(values)/begin;peak=Math.max(peak,index);drawdown=Math.min(drawdown,index/peak-1);
-        for(const k of keys){values[k]+=s.monthly*w[k];basis[k]+=s.monthly*w[k];}
+        index*=(cash+sum(values))/begin;peak=Math.max(peak,index);drawdown=Math.min(drawdown,index/peak-1);
+        if (month < schedule.start) cash += s.monthly;
+        else invest(s.monthly);
         contributions+=s.monthly;
       }
-      const total=sum(values),drift=Math.max(...keys.map(k=>Math.abs(values[k]/total-w[k])));
-      const doRebalance=keys.length>1&&(s.rebalance==='annual'||(s.rebalance==='threshold5'&&drift>=.05));
-      if(doRebalance){const b=rebalance(values,basis,w,gainsRate);values=b.values;basis=b.basis;taxes+=b.tax;salesTax+=b.tax;index*=sum(values)/total;peak=Math.max(peak,index);drawdown=Math.min(drawdown,index/peak-1);years.push(2026+t);}
+      const total=sum(values),drift=total>0?Math.max(...keys.map(k=>Math.abs(values[k]/total-w[k]))):0;
+      const doRebalance=total>0&&keys.length>1&&(s.rebalance==='annual'||(s.rebalance==='threshold5'&&drift>=.05));
+      if(doRebalance){const b=rebalance(values,basis,w,gainsRate);values=b.values;basis=b.basis;taxes+=b.tax;salesTax+=b.tax;index*=(cash+sum(values))/(cash+total);peak=Math.max(peak,index);drawdown=Math.min(drawdown,index/peak-1);years.push(2026+t);}
       inflation*=1+inflationForYear(t,s);
       points.push(point(2026+t,taxes-beforeTax,doRebalance));
     }
     return {points,end:points.at(-1),shockEnd:points[Math.min(s.horizon,s.shockTrough-2026)],stressComplete:s.shockTrough<=2026+s.horizon,rebalanceYears:years,maxDrawdown:drawdown};
   }
-  return {REGIMES,BONDS,ASSETS,PORTFOLIOS,DEFAULTS,sanitize,portfolios,assets,shockWeights,inflationForYear,forward,bondDecomposition,annualReturn,taxRate,rebalance,simulate};
+  return {REGIMES,BONDS,ASSETS,PORTFOLIOS,DEFAULTS,sanitize,portfolios,assets,shockWeights,inflationForYear,forward,bondDecomposition,annualReturn,taxRate,rebalance,entrySchedule,simulate};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=PortfolioEngine;

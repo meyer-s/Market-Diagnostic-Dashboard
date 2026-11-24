@@ -17,7 +17,7 @@ describe('portfolio scenario snapshots',()=>{
     const hash=SCENARIO_PREFIX+scenarioPayload(settings,[],null);
     const raw=JSON.parse(atob(hash.slice(10).replace(/-/g,'+').replace(/_/g,'/')));
     const encode=(v:unknown)=>'#scenario='+btoa(JSON.stringify(v)).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
-    expect(()=>readScenario(encode({...raw,version:2}))).toThrow();
+    expect(()=>readScenario(encode({...raw,version:3}))).toThrow();
     expect(()=>readScenario(encode({...raw,settings:{...raw.settings,monthly:600}}))).toThrow();
     expect(()=>readScenario(hash.slice(0,70))).toThrow();
   });

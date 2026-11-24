@@ -29,10 +29,10 @@ export default function ScenarioAudit({state,focus}:{state:Settings;focus:Portfo
       <h3 className="form-field-label">Annual calculation for the focused portfolio</h3>
       <p>Returns below are before personal taxes. Contributions and annual taxes are nominal dollars. The real balance uses the annual inflation path shown here.</p>
       <DataScroller label="Scenario audit by year"><table className="w-full whitespace-nowrap text-right text-xs [&_td]:p-2 [&_th]:p-2"><thead><tr>
-        {['Year',...keys.map(key=>key+' return'),'Inflation','Contributions','Tax paid','Nominal ending','Real ending'].map(label=><th key={label}>{label}</th>)}
+        {['Year',...keys.map(key=>key+' return'),'Inflation','Contributions','Entry purchases','Ending cash','Tax paid','Nominal ending','Real ending'].map(label=><th key={label}>{label}</th>)}
       </tr></thead><tbody>{focus.sim.points.map((p,i)=><tr key={p.year}>
         <th>{p.year}</th>{keys.map(key=><td key={key}>{i?pct(E.annualReturn(key,i,state)):'—'}</td>)}<td>{i?pct(E.inflationForYear(i,state)):'—'}</td>
-        <td>{money(i?p.contributions-focus.sim.points[i-1].contributions:0)}</td><td>{money(p.annualTax)}</td><td>{money(p.nominal)}</td><td>{money(p.real)}</td>
+        <td>{money(i?p.contributions-focus.sim.points[i-1].contributions:0)}</td><td>{money(p.entryPurchases-(i?focus.sim.points[i-1].entryPurchases:0))}</td><td>{money(p.cash)}</td><td>{money(p.annualTax)}</td><td>{money(p.nominal)}</td><td>{money(p.real)}</td>
       </tr>)}</tbody></table></DataScroller>
     </DetailsDisclosure>
   </section>;

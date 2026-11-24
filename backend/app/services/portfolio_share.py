@@ -17,7 +17,7 @@ def save_scenario(payload: str) -> str:
         valid = (
             isinstance(snapshot, dict)
             and set(snapshot) == {"version", "captured", "retrieved", "settings", "hidden", "resultCheck"}
-            and snapshot["version"] == 1
+            and snapshot["version"] in (1, 2)
             and isinstance(snapshot["captured"], str)
             and isinstance(snapshot["settings"], dict)
             and {"selected", "initial", "regimeKey", "liveInputs"} <= snapshot["settings"].keys()

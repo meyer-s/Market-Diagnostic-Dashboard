@@ -84,6 +84,10 @@ function Lab({snapshot}:{snapshot:Scenario|null}){
   },[settings,snapshot,data,error,stockQuote.data,stockQuote.error,bondQuote.data,bondQuote.error]);
   const results=useMemo(()=>E.portfolios(state).map((p,i)=>({...p,color:getFamilyColor(families[i]),sim:E.simulate(p,state)})),[state]);
   const focus=results.find(p=>p.id===state.selected)??results[0];
+  const entry = E.entrySchedule(state);
+  const monthLabel = (offset:number) => new Date(Date.UTC(2027,offset,1)).toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'});
+  const immediateBalance = useMemo(() => state.entryMode === 'immediate' ? null :
+    E.simulate(focus,{...state,entryMode:'immediate'}).end[state.dollars==='real'?'real':'nominal'],[focus,state]);
   const dollars=state.dollars==='real'?'real':'nominal';
   const patch=(change:Partial<Settings>)=>setSettings(s=>E.sanitize({...s,...change}));
   const numberField=(key:keyof Settings,label:string,min:number,max:number,step=1)=><FormField key={key} label={label}><input className="w-full px-3 text-sm" type="number" min={min} max={max} step={step} value={Number(state[key])} onChange={e=>{if(e.currentTarget.value!==''&&e.currentTarget.validity.valid)patch({[key]:Number(e.currentTarget.value)});}}/></FormField>;
@@ -143,6 +147,26 @@ function Lab({snapshot}:{snapshot:Scenario|null}){
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{[['Ending balance',currency(focus.sim.end[dollars])],[`${endYear} ${focus.sim.stressComplete?'stress endpoint':'value · stress incomplete'}`,currency(focus.sim.shockEnd[dollars])],['Maximum drawdown',percent(focus.sim.maxDrawdown)],['Cumulative tax paid',currency(focus.sim.end.taxes)]].map(([label,value])=><div key={label} className="stat-card min-w-0 p-4"><p className="text-xs text-stealth-400">{label}</p><p className="mt-2 break-words text-xl font-semibold tabular-nums">{value}</p></div>)}</div>
     <section className="surface-card min-w-0 px-4">
       <DetailsDisclosure label="Scenario assumptions and account settings" className="border-t-0">
+        <div className="space-y-3">
+          <h3 className="form-field-label">Investment entry</h3>
+          <SegmentedControl label="Investment entry" className="flex-wrap" value={state.entryMode}
+            options={[{value:'immediate',label:'Invest immediately'},{value:'delayed',label:'Delayed lump sum'},{value:'dca',label:'Dollar-cost average'}]}
+            onChange={entryMode=>patch({entryMode})}/>
+          {state.entryMode!=='immediate'&&<>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <FormField label="Count the delay from"><select className="px-3" value={state.entryAnchor} onChange={e=>patch({entryAnchor:e.target.value==='stress'?'stress':'projection'})}>
+                <option value="projection">Projection start · Jan 2027</option><option value="stress">Stress start · Jan {state.shockStart}</option>
+              </select></FormField>
+              {numberField('entryDelay','Months before first purchase',0,120)}
+              {state.entryMode==='dca'&&numberField('entryMonths','Monthly installments',1,120)}
+              {numberField('cashYield','Cash APY assumption (%)',0,20,.1)}
+            </div>
+            <p>First purchase at the start of {monthLabel(entry.start)}{entry.months>1?' · final purchase '+monthLabel(entry.last):''}.
+              {entry.start>=state.horizon*12?' All funds remain in cash through this horizon.':entry.last>=state.horizon*12?' The entry schedule continues beyond this horizon.':''}</p>
+            <p>The starting balance and contributions earn the assumed cash yield while waiting. Once buying starts, new contributions invest at month-end. Installments divide the cash available at entry equally, with remaining interest invested in the final purchase. Cash interest follows the account’s ordinary-income tax assumptions.</p>
+            <p className="font-semibold">Ending cash {currency(focus.sim.end.cash)} nominal · {currency(focus.sim.end[dollars]-(immediateBalance??0))} versus investing immediately ({dollars} dollars).</p>
+          </>}
+        </div>
         <div className="grid items-start gap-6 md:grid-cols-2">
           <div className="min-w-0 space-y-3">
             <h3 className="form-field-label">Forward growth</h3>
