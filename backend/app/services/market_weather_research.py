@@ -142,21 +142,20 @@ def _log_horizon_scaling_exponent(
     )
 
 
-def _relative_level(values: np.ndarray, span: int) -> np.ndarray:
-    baseline = _ewm_rows(values, span)
-    ratio = np.divide(values + EPSILON, baseline + EPSILON)
-    level = _clip(0.5 + 0.5 * np.tanh(2.0 * np.log(ratio)))
-    # Missing observations are neutral for the finite internal clustering path;
-    # they are not zero participation or zero liquidity stress.
-    return np.where(np.isfinite(values), level, 0.5)
+def _relative_level(ratio: np.ndarray) -> np.ndarray:
+    # A measured zero maps to the lower limit of the log-ratio transform.
+    with np.errstate(divide="ignore"):
+        level = 0.5 + 0.5 * np.tanh(2.0 * np.log(ratio))
+    return np.where(np.isfinite(ratio), level, 0.5)
 
 
 def _relative_ratio(values: np.ndarray, span: int) -> np.ndarray:
-    """Return an interpretable current-to-causal-baseline ratio."""
+    """Divide in the carrier's own units. A zero baseline has no multiple."""
     baseline = _ewm_rows(values, span)
-    ratio = np.divide(values + EPSILON, baseline + EPSILON)
-    ratio = np.where(np.isfinite(values), ratio, np.nan)
-    return np.clip(ratio, 0.0, 10.0)
+    return np.divide(
+        values, baseline, out=np.full_like(values, np.nan),
+        where=np.isfinite(values) & np.isfinite(baseline) & (baseline > 0.0),
+    )
 
 
 def _carrier_fields(
@@ -174,12 +173,11 @@ def _carrier_fields(
     volume = raw_volume.where(np.isfinite(raw_volume) & (raw_volume >= 0.0))
     available_volume_observations = int(volume.notna().sum())
     positive_volume_observations = int(np.sum(volume.to_numpy(dtype=float) > 0.0))
-    volume_available = positive_volume_observations > 0
     realized_volatility = _rolling_realized_volatility(close, horizons)
 
     volume_rows: list[np.ndarray] = []
     impact_rows: list[np.ndarray] = []
-    absolute_returns = np.log(close.clip(lower=EPSILON)).diff().abs().fillna(0.0)
+    absolute_returns = np.log(close).diff().abs()
     dollar_volume = (close * volume.where(volume > 0.0)).replace(0.0, np.nan)
     impact = (absolute_returns / dollar_volume).replace([np.inf, -np.inf], np.nan)
     for horizon in horizons:
@@ -188,33 +186,18 @@ def _carrier_fields(
 
     volume_field = np.vstack(volume_rows)
     impact_field = np.vstack(impact_rows)
-    participation_current = bool(np.any(np.isfinite(volume_field[:, -1])))
-    liquidity_stress_current = bool(np.any(np.isfinite(impact_field[:, -1])))
     baseline_span = max(34, int(max(horizons) * 2))
-    unavailable_ratio = np.full_like(realized_volatility, np.nan, dtype=float)
     ratios = {
         "realized_volatility": _relative_ratio(realized_volatility, baseline_span),
-        "participation": (
-            _relative_ratio(volume_field, baseline_span)
-            if volume_available
-            else unavailable_ratio.copy()
-        ),
-        "liquidity_stress": (
-            _relative_ratio(impact_field, baseline_span)
-            if volume_available
-            else unavailable_ratio.copy()
-        ),
+        "participation": _relative_ratio(volume_field, baseline_span),
+        "liquidity_stress": _relative_ratio(impact_field, baseline_span),
     }
     carriers = {
         "price_structure": _clip(structure),
-        "realized_volatility": _relative_level(realized_volatility, baseline_span),
-        "participation": _relative_level(volume_field, baseline_span),
-        "liquidity_stress": _relative_level(impact_field, baseline_span),
+        **{name: _relative_level(ratio) for name, ratio in ratios.items()},
     }
     availability: dict[str, bool | int | float | None] = {
-        "realized_volatility": True,
-        "participation": volume_available and participation_current,
-        "liquidity_stress": volume_available and liquidity_stress_current,
+        **{name: bool(np.isfinite(ratio[:, -1]).any()) for name, ratio in ratios.items()},
         "available_volume_observations": available_volume_observations,
         "positive_volume_observations": positive_volume_observations,
         "volume_coverage": _rounded(
@@ -222,7 +205,8 @@ def _carrier_fields(
             6,
         ),
     }
-    return carriers, ratios, realized_volatility, availability
+    displayed_ratios = {name: np.clip(ratio, 0.0, 10.0) for name, ratio in ratios.items()}
+    return carriers, displayed_ratios, realized_volatility, availability
 
 
 def _aggregate(values: np.ndarray, weights: np.ndarray | None = None) -> np.ndarray:

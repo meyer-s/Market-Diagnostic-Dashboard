@@ -485,6 +485,42 @@ def test_volume_dependent_ratios_are_unavailable_without_positive_volume() -> No
         assert coverage[coordinate]["status"] == "unavailable"
 
 
+def test_liquidity_multiple_and_form_coordinate_are_independent_of_volume_units() -> None:
+    history = _history(150)
+    history["Volume"] = 100_000_000.0
+    history.iloc[-20:, history.columns.get_loc("Volume")] /= 4
+    impact = np.log(history.Close).diff().abs() / (history.Close * history.Volume)
+    multiples = []
+    for horizon in (8, 12):
+        current = impact.rolling(horizon, min_periods=1).mean()
+        baseline = current.ewm(span=34, adjust=False).mean()
+        multiples.append(current.iloc[-1] / baseline.iloc[-1])
+    assert np.mean(multiples) > 1.1
+    expected_level = np.mean(0.5 + 0.5 * np.tanh(2 * np.log(multiples)))
+    for volume_scale in (1, 1_000):
+        scaled = history.assign(Volume=history.Volume * volume_scale)
+        carriers = build_market_weather(scaled, horizons=[8, 12])["research"]["carriers"]
+        assert carriers["ratios"]["latest"]["liquidity_stress"] == pytest.approx(np.mean(multiples), abs=5e-5)
+        assert carriers["latest"]["liquidity_stress"] == pytest.approx(expected_level, abs=5e-5)
+
+
+def test_first_positive_volume_preserves_earlier_missing_multiples() -> None:
+    history = _history(120)
+    history["Volume"] = 0.0
+    history.iloc[90, history.columns.get_loc("Volume")] = 1_000_000
+    prefix = build_market_weather(history.iloc[:90], horizons=[8, 12])["research"]
+    full = build_market_weather(history, horizons=[8, 12])["research"]
+    assert prefix["carriers"]["ratios"]["series"] == full["carriers"]["ratios"]["series"][:90]
+    for name in ("participation", "liquidity_stress"):
+        assert prefix["carriers"]["ratios"]["latest"][name] is None
+        feature = next(f for f in full["initialization_coverage"]["features"] if f["id"] == name + "_carrier")
+        assert feature["first_measured_index"] == 90
+    assert full["carriers"]["ratios"]["series"][90]["liquidity_stress"] == 1.0
+    assert full["carriers"]["ratios"]["latest"]["participation"] == 0.0
+    assert full["carriers"]["latest"]["participation"] == 0.0
+    assert full["carriers"]["ratios"]["latest"]["liquidity_stress"] is None
+
+
 def test_mixed_invalid_volume_is_excluded_without_losing_participation_signal() -> None:
     history = _history(140)
     history.iloc[20, history.columns.get_loc("Volume")] = np.nan
