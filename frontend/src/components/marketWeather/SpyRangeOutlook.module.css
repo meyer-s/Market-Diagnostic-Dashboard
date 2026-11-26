@@ -1,0 +1,48 @@
+.label {
+  @apply text-sm font-semibold text-stealth-300;
+}
+
+.interval,
+.multiple {
+  font-family: var(--theme-font-numeric);
+  @apply font-semibold leading-tight tracking-tight;
+}
+
+.interval {
+  @apply my-1 text-3xl lg:text-4xl xl:text-5xl;
+  color: var(--field-accent-strong);
+}
+
+.multiple {
+  @apply my-1 text-2xl lg:text-3xl;
+}
+
+.rail {
+  @apply relative mx-1 mb-2 mt-3 h-1;
+  background: var(--field-accent);
+}
+
+.rail::before,
+.rail::after {
+  content: "";
+  @apply absolute top-1/2 h-2.5 w-0.5 -translate-y-1/2;
+  background: inherit;
+}
+
+.rail::before { inset-inline-start: 0; }
+.rail::after { inset-inline-end: 0; }
+
+.marker {
+  @apply absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45;
+  background: var(--field-text);
+  outline: 2px solid var(--field-surface-raised);
+}
+
+.rail + p { transform: translateX(-50%); }
+
+.history th,
+.history td {
+  @apply border-b border-stealth-700 px-1 py-2;
+}
+
+.history th:first-child { padding-inline-start: 0; }
