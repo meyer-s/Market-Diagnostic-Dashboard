@@ -29,6 +29,7 @@ import {
 import MarketWeatherCanvas from "../components/marketWeather/MarketWeatherCanvas";
 import MarketWeatherMethodologyReport from "../components/marketWeather/MarketWeatherMethodologyReport";
 import MarketWeatherResearchLab from "../components/marketWeather/MarketWeatherResearchLab";
+import SpyRangeOutlook from "../components/marketWeather/SpyRangeOutlook";
 import MarketLoading from "../components/ui/MarketLoading";
 import { useApi } from "../hooks/useApi";
 import type {
@@ -653,6 +654,8 @@ export default function MarketWeatherRadar() {
           ) : null}
         </div>
       </section>
+
+      <SpyRangeOutlook />
 
       <section className="surface-card-strong p-3 sm:p-4">
         {data || (comparisonMode === "pair" && comparisonData) ? (

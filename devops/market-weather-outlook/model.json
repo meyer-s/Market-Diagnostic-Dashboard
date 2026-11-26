@@ -1,0 +1,174 @@
+{
+  "version": "spy-range-qr-cal252-v1",
+  "features": [
+    "range",
+    "rv14",
+    "vix9d_vix"
+  ],
+  "center": {
+    "range": 0.00986618286286002,
+    "rv14": 0.12594536455725414,
+    "vix9d_vix": 0.9557295776908707
+  },
+  "scale": {
+    "range": 0.006834534223474122,
+    "rv14": 0.07110742581938034,
+    "vix9d_vix": 0.09307915337699231
+  },
+  "coefficients": {
+    "0.05": {
+      "intercept": 0.004525571733484841,
+      "coefficients_on_standardized_features": {
+        "range": 0.0006979875685742214,
+        "rv14": 0.000934110764862279,
+        "vix9d_vix": 0.00076514561240707
+      }
+    },
+    "0.10": {
+      "intercept": 0.005337835148355287,
+      "coefficients_on_standardized_features": {
+        "range": 0.000986534816483343,
+        "rv14": 0.001070096205959816,
+        "vix9d_vix": 0.0009232449403539756
+      }
+    },
+    "0.15": {
+      "intercept": 0.005790974960225589,
+      "coefficients_on_standardized_features": {
+        "range": 0.001108813702616209,
+        "rv14": 0.0011555269992674102,
+        "vix9d_vix": 0.000909857581416317
+      }
+    },
+    "0.20": {
+      "intercept": 0.006329097054374266,
+      "coefficients_on_standardized_features": {
+        "range": 0.0013009045279328715,
+        "rv14": 0.001231183651855185,
+        "vix9d_vix": 0.0008706908189229589
+      }
+    },
+    "0.25": {
+      "intercept": 0.0067103358235674464,
+      "coefficients_on_standardized_features": {
+        "range": 0.0014783000796583135,
+        "rv14": 0.0011919482880364122,
+        "vix9d_vix": 0.0009169264524255657
+      }
+    },
+    "0.30": {
+      "intercept": 0.007119229169433606,
+      "coefficients_on_standardized_features": {
+        "range": 0.0016522353864661797,
+        "rv14": 0.0012979963907248286,
+        "vix9d_vix": 0.0009210362219000153
+      }
+    },
+    "0.35": {
+      "intercept": 0.007555073692672611,
+      "coefficients_on_standardized_features": {
+        "range": 0.001717577772284894,
+        "rv14": 0.0014257426059476374,
+        "vix9d_vix": 0.0009616634564724906
+      }
+    },
+    "0.40": {
+      "intercept": 0.007964913991835833,
+      "coefficients_on_standardized_features": {
+        "range": 0.0018598122373409847,
+        "rv14": 0.0014208521729313379,
+        "vix9d_vix": 0.0010299237625612406
+      }
+    },
+    "0.45": {
+      "intercept": 0.00833905970700854,
+      "coefficients_on_standardized_features": {
+        "range": 0.0018805991717942244,
+        "rv14": 0.0014442213287500475,
+        "vix9d_vix": 0.00105675262884952
+      }
+    },
+    "0.50": {
+      "intercept": 0.008773418397553783,
+      "coefficients_on_standardized_features": {
+        "range": 0.002003144636479992,
+        "rv14": 0.0015044096051595535,
+        "vix9d_vix": 0.0011094530294597194
+      }
+    },
+    "0.55": {
+      "intercept": 0.009254513651363122,
+      "coefficients_on_standardized_features": {
+        "range": 0.0020985372189055965,
+        "rv14": 0.0015676968056433159,
+        "vix9d_vix": 0.0012534994834780028
+      }
+    },
+    "0.60": {
+      "intercept": 0.009887013043102378,
+      "coefficients_on_standardized_features": {
+        "range": 0.0022785290407235327,
+        "rv14": 0.00168336344951414,
+        "vix9d_vix": 0.0014267293691963832
+      }
+    },
+    "0.65": {
+      "intercept": 0.010546071561046122,
+      "coefficients_on_standardized_features": {
+        "range": 0.0025502375632487344,
+        "rv14": 0.0015362813085024903,
+        "vix9d_vix": 0.0015588481157083577
+      }
+    },
+    "0.70": {
+      "intercept": 0.011168384951197194,
+      "coefficients_on_standardized_features": {
+        "range": 0.0026158301961773274,
+        "rv14": 0.001629435007496831,
+        "vix9d_vix": 0.0017108873023574007
+      }
+    },
+    "0.75": {
+      "intercept": 0.011867372988467266,
+      "coefficients_on_standardized_features": {
+        "range": 0.0028017901849885923,
+        "rv14": 0.0018492366861255474,
+        "vix9d_vix": 0.0016886201814227976
+      }
+    },
+    "0.80": {
+      "intercept": 0.012792397698352092,
+      "coefficients_on_standardized_features": {
+        "range": 0.0027337292544015023,
+        "rv14": 0.0022225432058220846,
+        "vix9d_vix": 0.0017114521550874314
+      }
+    },
+    "0.85": {
+      "intercept": 0.014105641695261587,
+      "coefficients_on_standardized_features": {
+        "range": 0.003434683406811915,
+        "rv14": 0.0022127089577414186,
+        "vix9d_vix": 0.0019390148821076863
+      }
+    },
+    "0.90": {
+      "intercept": 0.015550779950092467,
+      "coefficients_on_standardized_features": {
+        "range": 0.0036022104588375446,
+        "rv14": 0.002453089578067034,
+        "vix9d_vix": 0.0022212880201565506
+      }
+    },
+    "0.95": {
+      "intercept": 0.018617216797986443,
+      "coefficients_on_standardized_features": {
+        "range": 0.004693344408083099,
+        "rv14": 0.0027340986168793565,
+        "vix9d_vix": 0.0022599721448028458
+      }
+    }
+  },
+  "training_last_target": "2019-12-31",
+  "study_plan_sha256": "8b2e083ed23c8b965a8cd2667e402e871f0c5d9559d24dbf5fd8d1657bc7fca7"
+}

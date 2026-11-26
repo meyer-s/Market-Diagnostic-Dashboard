@@ -1,0 +1,19 @@
+[Unit]
+Description=Publish SPY calibrated session forecast and grade issued forecasts
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+StateDirectory=market-weather-outlook
+StateDirectoryMode=0755
+UMask=0022
+ExecStart=/home/ubuntu/analysis/early-warning/live-env/venv/bin/python -B /home/ubuntu/Market-Diagnostic-Dashboard/devops/market-weather-outlook/outlook.py --state /var/lib/market-weather-outlook
+TimeoutStartSec=360
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+Environment=OPENBLAS_NUM_THREADS=1
