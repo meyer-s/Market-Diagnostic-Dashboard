@@ -52,7 +52,7 @@ const payload = {
     {
       symbol: "AAPL",
       latest: session,
-      sessions: [older, session],
+      sessions: [{ ...older, date: "2026-10-30" }, older, session],
       stale: false,
     },
     { symbol: "MSFT", latest: older, sessions: [older], stale: true },
@@ -196,6 +196,12 @@ describe("Day-shape Forms", () => {
     expect(
       screen.getByRole("heading", { name: "AAPL · Downward path" }),
     ).toBeTruthy();
+    const october = screen.getByText("October 2026", { selector: "summary" });
+    expect(october.closest("details")?.open).toBe(false);
+    fireEvent.click(october);
+    fireEvent.click(screen.getByRole("button", { name: "AAPL, 2026-10-30, type 2" }));
+    expect((screen.getByLabelText("Session") as HTMLSelectElement).value).toBe("2026-10-30");
+    expect(screen.getByText("November 2026", { selector: "summary" }).closest("details")?.open).toBe(false);
     fireEvent.change(screen.getByLabelText("Ticker"), {
       target: { value: "MSFT" },
     });

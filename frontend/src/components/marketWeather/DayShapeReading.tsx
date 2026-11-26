@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 
+import DayShapePath from "./DayShapePath";
+import styles from "./DayShapeLayout.module.css";
+
 interface Measurement {
   symbol: string;
   date: string;
@@ -10,19 +13,26 @@ interface Measurement {
   detrended_path: number[];
 }
 
-export function ShapeMetrics({ measurement }: { measurement: Measurement }) {
+export function ShapeMetrics({ measurement, definitions = false }: { measurement: Measurement; definitions?: boolean }) {
   const rows = [
-    ["Efficiency", measurement.efficiency.toFixed(2)],
-    ["Crossings", String(measurement.crossings)],
-    ["Largest-move timing", `${Math.round(100 * measurement.big_move_time)}%`],
-    ["Range vs recent", `${measurement.relative_range.toFixed(2)}×`],
+    ["Efficiency", measurement.efficiency.toFixed(2), "Signed open-to-close log return divided by the session’s log range."],
+    ["Crossings", String(measurement.crossings), "Crossings of the straight open-to-close path."],
+    ["Largest-move timing", `${Math.round(100 * measurement.big_move_time)}%`, "When the largest move between hourly samples occurred."],
+    ["Range vs recent", `${measurement.relative_range.toFixed(2)}×`, "Range divided by the prior 20-session median."],
   ];
-  return <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-    {rows.map(([label, value]) => <div key={label} className="stat-card">
-      <dt className="text-xs text-stealth-300">{label}</dt>
-      <dd className="mt-1 text-lg font-semibold tabular-nums text-stealth-50">{value}</dd>
-    </div>)}
-  </dl>;
+  return (
+    <dl className={styles.metrics}>
+      {rows.map(([label, value, definition]) => (
+        <div key={label} className={styles.metric}>
+          <dt>{label}</dt>
+          <dd>
+            <div className={styles.value}>{value}</div>
+            {definitions && <p className={styles.definition}>{definition}</p>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 interface Reading {
@@ -57,15 +67,28 @@ export function useShapeReading(symbol: string) {
 export default function DayShapeReading({ symbol, onDictionary }: { symbol: string; onDictionary: () => void }) {
   const { reading, failed } = useShapeReading(symbol);
   const measurement = reading?.measurement;
-  return <section className="surface-card mb-4 p-4" aria-label="Completed session day shape">
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h3 className="text-base font-semibold">{symbol} day shape</h3>
-      <button className="min-h-11 text-sm text-stealth-200 underline" onClick={onDictionary}>Day-shape dictionary</button>
-    </div>
-    {measurement ? <>
-      <p className="text-sm text-stealth-300">Completed session · {measurement.date} · {reading?.source === "hourly" ? "Measured from hourly bars" : "Published study measurement"}{reading && measurement.date < reading.expected ? ` · Coverage behind ${reading.expected}` : ""}</p>
-      <ShapeMetrics measurement={measurement} />
-    </> : <p className="text-sm text-stealth-300">{reading ? "No published day shape for this ticker." : failed ? "Day-shape measurements are unavailable." : "Loading completed-session measurements…"}</p>}
-    {measurement && failed && <p className="text-sm text-stealth-300">Refresh unavailable. Showing the last loaded publication.</p>}
-  </section>;
+  return (
+    <section className={`surface-card mb-4 p-4 ${styles.surface}`} aria-label="Completed session day shape">
+      <header className={styles.header}>
+        <div>
+          <h3 className="text-lg font-semibold">{symbol} day shape</h3>
+          {measurement && <p className={styles.metadata}>
+            Completed session · {measurement.date} · {reading?.source === "hourly" ? "Measured from hourly bars" : "Published study measurement"}
+          </p>}
+        </div>
+        <button className="field-button field-button-secondary" type="button" onClick={onDictionary}>Day-shape dictionary</button>
+      </header>
+      {measurement ? (
+        <div className={`${styles.analysisGrid} ${styles.compact}`}>
+          <figure className={styles.plotPanel}>
+            <figcaption className={styles.plotTitle}>Detrended session path</figcaption>
+            <DayShapePath title={`${symbol} detrended session path`} mean={measurement.detrended_path} />
+          </figure>
+          <ShapeMetrics measurement={measurement} />
+        </div>
+      ) : <p className={styles.metadata}>{reading ? "No published day shape for this ticker." : failed ? "Day-shape measurements are unavailable." : "Loading completed-session measurements…"}</p>}
+      {reading && measurement && measurement.date < reading.expected && <p className="mt-2 text-sm text-amber-200">Coverage behind {reading.expected}</p>}
+      {measurement && failed && <p className={styles.metadata}>Refresh unavailable. Showing the last loaded publication.</p>}
+    </section>
+  );
 }

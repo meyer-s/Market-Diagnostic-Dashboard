@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { ShapeMetrics, useShapeReading } from "./DayShapeReading";
+import DayShapePath from "./DayShapePath";
+import styles from "./DayShapeLayout.module.css";
 import DataScroller from "../ui/DataScroller";
 import DetailsDisclosure from "../ui/DetailsDisclosure";
 
@@ -129,63 +131,6 @@ const label = (model: Model) =>
     ? "HDBSCAN"
     : `${model.algorithm === "ward" ? "Hierarchical" : "KMeans"} · ${model.clusters}`;
 
-function PathChart({
-  mean,
-  examples,
-  title,
-  extent,
-}: {
-  mean: number[];
-  examples: number[][];
-  title: string;
-  extent: number;
-}) {
-  const points = (values: number[]) =>
-    values
-      .map(
-        (value, index) =>
-          `${24 + (index * 312) / 7},${100 - (value * 76) / extent}`,
-      )
-      .join(" ");
-  return (
-    <svg viewBox="0 0 360 208" role="img" aria-label={title} className="w-full">
-      <line
-        x1="24"
-        x2="336"
-        y1="100"
-        y2="100"
-        stroke="var(--field-border-strong)"
-        strokeDasharray="4 4"
-      />
-      {examples.map((path, index) => (
-        <polyline
-          key={index}
-          points={points(path)}
-          fill="none"
-          stroke="var(--field-text-subtle)"
-          strokeOpacity="0.4"
-          strokeWidth="1"
-        />
-      ))}
-      <polyline
-        points={points(mean)}
-        fill="none"
-        stroke="var(--field-accent)"
-        strokeWidth="3"
-      />
-      <text x="24" y="198" fill="var(--field-text-muted)" fontSize="12">
-        Open
-      </text>
-      <text x="305" y="198" fill="var(--field-text-muted)" fontSize="12">
-        Close
-      </text>
-      <text x="24" y="17" fill="var(--field-text-muted)" fontSize="11">
-        ±{extent.toFixed(2)} session ranges
-      </text>
-    </svg>
-  );
-}
-
 export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
   const { reading } = useShapeReading(symbol);
   const [data, setData] = useState<Payload | null>(null);
@@ -287,10 +232,10 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
   const extent = Math.max(0.25, ...allPaths.flat().map(Math.abs)) * 1.05;
   return (
     <section
-      className="surface-card min-w-0 p-4 sm:p-6"
+      className={`surface-card p-3 sm:p-5 ${styles.surface}`}
       aria-labelledby="measurements-title"
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className={styles.header}>
         <div>
           <h2
             id="measurements-title"
@@ -298,30 +243,22 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
           >
             Completed-session measurements
           </h2>
-          <p className="mt-1 text-sm text-stealth-300">
-            Continuous shape and context · {measurements.length} tickers
-          </p>
-          {data.published_at && (
-            <p className="mt-1 text-xs text-stealth-300">
-              Published{" "}
-              {new Date(data.published_at).toLocaleString("en-US", {
-                timeZone: "America/New_York",
-                dateStyle: "medium",
-                timeStyle: "short",
-              })}{" "}
-              Eastern
-            </p>
+          {measurement && (
+            <div className={styles.sessionLine}>
+              <strong className={styles.symbol}>{measurement.symbol}</strong>
+              <time className="text-sm font-semibold" dateTime={measurement.date}>{measurement.date}</time>
+              <span className={styles.metadata}>{reading?.source === "hourly" ? "Measured from hourly bars" : "Published study measurement"}</span>
+            </div>
           )}
         </div>
-
+        <button
+          className="field-button field-button-secondary"
+          type="button"
+          onClick={() => setRetry((value) => value + 1)}
+        >
+          Refresh measurements
+        </button>
       </div>
-      <button
-        className="mt-3 text-sm underline"
-        type="button"
-        onClick={() => setRetry((value) => value + 1)}
-      >
-        Refresh measurements
-      </button>
       {failed && (
         <p className="mt-2 text-sm text-amber-200">
           Showing the last loaded publication. The refresh failed; check the
@@ -330,10 +267,6 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
       )}
       {measurement ? (
         <>
-          <p className="mt-4 text-sm text-stealth-200">
-            {measurement.symbol} · {measurement.date} · latest usable completed
-            session · {reading?.source === "hourly" ? "Measured from hourly bars" : "Published study measurement"}
-          </p>
           {expected && measurement.date < expected && (
               <p className="mt-2 text-sm text-amber-200">
                 Coverage is behind the expected {expected}{" "}
@@ -341,35 +274,28 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
                 .
               </p>
             )}
-          <ShapeMetrics measurement={measurement} />
-          <p className="mt-3 text-xs leading-relaxed text-stealth-300">
-            Efficiency is signed open-to-close log return divided by log range.
-            Crossings count changes of side around the straight open-to-close
-            path. Timing marks the largest move between resampled hourly points.
-            Range compares with the median of the prior 20 complete sessions.
-          </p>
-          <div className="mt-4 max-w-2xl">
-            <h3 className="text-sm font-semibold text-stealth-200">
-              Detrended session path
-            </h3>
-            <PathChart
-              title={`${measurement.symbol} detrended session path`}
-              mean={measurement.detrended_path}
-              examples={[]}
-              extent={
-                Math.max(0.25, ...measurement.detrended_path.map(Math.abs)) *
-                1.05
-              }
-            />
+          <div className={`mt-4 ${styles.analysisGrid}`}>
+            <figure className={styles.plotPanel}>
+              <figcaption className={styles.plotTitle}>Detrended session path</figcaption>
+              <DayShapePath title={`${measurement.symbol} detrended session path`} mean={measurement.detrended_path} />
+              <p className={styles.plotCaption}>Zero follows the straight line from open to close. The trace shows how far price moved above or below it.</p>
+            </figure>
+            <ShapeMetrics measurement={measurement} definitions />
           </div>
         </>
       ) : (
         <p className="mt-3 text-sm text-stealth-300">{symbol} has no completed-session measurements available. The comparisons below describe the study cohort.</p>
       )}
+      <p className={`mt-3 ${styles.metadata}`}>
+        Study cohort · {measurements.length} tickers
+        {data.published_at && <> · Published {new Date(data.published_at).toLocaleString("en-US", {
+          timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short",
+        })} Eastern</>}
+      </p>
       {data.descriptor_check && (
         <DetailsDisclosure
           label="Expanded-statistics check and up/down cross-tab"
-          className="mt-5"
+          className={`mt-5 ${styles.research}`}
         >
           <p>
             The original statistics reproduced{" "}
@@ -427,8 +353,8 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
           </a>
         </DetailsDisclosure>
       )}
-      <DetailsDisclosure label="Optional day-shape explorer" className="mt-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <DetailsDisclosure label="Optional day-shape explorer" className={styles.research}>
+        <div className={styles.header}>
           <div>
             <h2
               id="variants-title"
@@ -443,12 +369,12 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
               · {cohort.coverage?.tickers ?? 0} tickers
             </p>
           </div>
-          <div className="flex flex-wrap gap-3 text-sm">
+          <div className={`text-sm ${styles.filters}`}>
             <label className="grid gap-1">
               Panel
               <select
                 aria-label="Comparison panel"
-                className="rounded border border-stealth-600 bg-stealth-900 p-2"
+                className="field-select min-h-11"
                 value={cohort.id}
                 onChange={(event) => setCohortId(event.target.value)}
               >
@@ -463,7 +389,7 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
               Inputs
               <select
                 aria-label="Shape inputs"
-                className="rounded border border-stealth-600 bg-stealth-900 p-2"
+                className="field-select min-h-11"
                 value={representation}
                 onChange={(event) => setRepresentation(event.target.value)}
               >
@@ -497,7 +423,7 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
             shared market dates across tickers
           </p>
         )}
-        <DataScroller label="Clustering variant comparison">
+        <DataScroller label="Clustering variant comparison" className={styles.methods}>
           <table className="mt-4 w-full text-sm">
             <thead>
               <tr>
@@ -596,7 +522,7 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
             )}
             {!latest && <p className="mt-3 text-sm text-stealth-300">{symbol} has no classified session in this cohort.</p>}
             {latest && (
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
+              <div className={`mt-4 ${styles.analysisGrid} ${styles.plotPanel}`}>
                 <div>
                   <p className="font-semibold">{symbol}</p>
                   <p className="mt-3 text-sm font-semibold">
@@ -627,7 +553,7 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
                     ))}
                   </dl>
                 </div>
-                <PathChart
+                <DayShapePath
                   title={`${latest.symbol} completed ${residual ? "detrended" : "raw"} path`}
                   mean={residual ? latest.detrended_path : latest.raw_path}
                   examples={[]}
@@ -635,10 +561,11 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
                 />
               </div>
             )}
-            <div className="mt-5 grid gap-4 md:grid-cols-2">
+            {selected.prototypes.length > 0 && <p className="mt-5 text-sm text-stealth-300">The blue line shows the group mean over the gray sample paths. All groups share a scale.</p>}
+            <div className={`mt-2 ${styles.gallery}`}>
               {selected.prototypes.map((item) => (
                 <figure
-                  className="rounded-lg border border-stealth-700 p-3"
+                  className={`${styles.prototype} ${styles.plotPanel}`}
                   key={item.label}
                 >
                   <figcaption className="text-sm">
@@ -661,7 +588,7 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
                       </p>
                     )}
                   </figcaption>
-                  <PathChart
+                  <DayShapePath
                     title={`${item.label < 0 ? "Unclassified" : `Type ${item.label + 1}`} mean and ${item.examples.length} example paths`}
                     mean={residual ? item.detrended_mean : item.raw_mean}
                     examples={item.examples.map((example) =>
@@ -669,10 +596,6 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
                     )}
                     extent={extent}
                   />
-                  <p className="text-xs text-stealth-300">
-                    Blue mean · gray seeded examples · shared scale across this
-                    view
-                  </p>
                 </figure>
               ))}
             </div>
