@@ -737,7 +737,8 @@ export default function DayShapeDictionary({ symbol }: { symbol: string }) {
       <header>
         <h3 id="day-shapes-title" className="text-xl font-semibold text-stealth-50">Day shapes</h3>
         <p className="mt-1 max-w-3xl text-sm leading-relaxed text-stealth-300">
-          Compare the latest completed session with historical intraday paths. The study found a continuum of shapes and limited evidence that group labels help forecast the next day.
+          Day shapes describe how a completed session unfolded. In the eight-ticker test, shapes repeated about as often as expected by chance.
+          Across 60 tickers, some groups were reproducible, but none met the study’s target for improving next-day range forecasts.
         </p>
       </header>
       <DayShapeMeasurements symbol={symbol} />
