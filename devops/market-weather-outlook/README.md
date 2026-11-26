@@ -1,10 +1,16 @@
-# SPY range outlook
+# Market Weather session outlooks
 
 The job publishes one immutable forecast per regular SPY session before that session opens. It uses the Market Weather study’s frozen three-feature quantile regressions and 252-session calibration. Predictions describe (high − low) / prior close. The context ratios use the origin session. Yahoo daily prices, volume and index closes are aligned to the XNYS calendar. The full model and calibration were replayed against the historical study before release.
 
 The oneshot systemd service uses a separate Python environment with requirements.txt. Install the supplied service and timer, enable the timer, and run the service once. The service and timer specify the production paths. The regular and shortened session schedules come from exchange-calendars. Attempts run after the close and retry before the next open. A target that has already opened cannot receive a new forecast. Missing model inputs defer issuance. A late close can still settle a saved forecast.
 
-Preserve /var/lib/market-weather-outlook/ledger.sqlite3 across releases. It records issue timestamps, model version, raw and calibrated quantiles, context, the 60 observed reference ranges and a separate first-completed outcome. Back up using SQLite's online backup facility. The job atomically publishes only public/spy-outlook.json. Include the provided exact-location Nginx snippet in the HTTPS site. The React card loads that document independently of ticker selection.
+Preserve /var/lib/market-weather-outlook/ledger.sqlite3 across releases. It records SPY issue timestamps, model version, raw and calibrated quantiles, context, the 60 observed reference ranges and a separate first-completed outcome. Back up using SQLite's online backup facility. The SPY job atomically publishes public/spy-outlook.json.
+
+For another applied ticker, the outlook API resolves the exchange calendar and uses that instrument's own daily ranges. Its trailing mean of 20 observed ranges is calibrated using observed-to-predicted ratios from up to 252 completed target sessions (at least 200 valid pairs). The reference distribution uses 60 observed ranges from the latest 80 sessions. Overnight and continuous markets use a two-session lead to allow the source bar to close before issuance. A missing cryptocurrency daily origin can be reconstructed from exactly 24 validated UTC hourly bars. The price equivalent uses the input close and the instrument's quote units. Volume-dependent liquidity can be unavailable. VIX/VIX3M comes from the dated SPY market context.
+
+The first lookup registers a supported instrument in its own SQLite ledger under /var/lib/market-weather-outlook/tickers. The market-weather-tickers timer refreshes registered instruments without a browser. Keep the ticker ledgers in backups too. The loopback Gunicorn service supplies the outlook and completed-session shape through the two exact nginx routes. Install the supplied units and the pinned requirements. The production service also supports a separately installed Gunicorn wheel under live-env/ticker-api-libs.
+
+The shape endpoint reads the dated publication and applies the frozen continuous measurements to eligible tickers outside its cohort using complete regular-session hourly bars. It excludes split dates and requires a full preceding 20-session range history. Classification and study comparisons retain their published cohort.
 
 The public record shows the latest 20 issues and lifetime forward scores for the active model version. CRPS is computed against the recorded forecast and the saved empirical 60-session distribution. Both scores have the same units as the realized range. Historical calibration observations are excluded from the forward record.
 

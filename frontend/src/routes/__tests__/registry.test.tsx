@@ -47,6 +47,11 @@ describe("route registry", () => {
     );
   });
 
+  it("keeps the former day-shape URL out of tool navigation", () => {
+    expect(routeRegistry.some(route => route.path === "/research/day-shapes")).toBe(true);
+    expect(toolRoutes.some(route => route.path === "/research/day-shapes")).toBe(false);
+  });
+
   it("retires the Truth Social activity route and navigation entry", () => {
     expect(routeRegistry.some((route) => route.path === "/research/truth-social")).toBe(false);
     expect(toolRoutes.some((route) => route.label === "Truth Social Activity")).toBe(false);
@@ -93,6 +98,7 @@ describe("route registry", () => {
       "/tools/updates/:slug": '"/tools/updates/market-diagnostic-2026-07-27"',
       "/market-weather": 'path: "/market-weather?symbol=SPY&timeframe=1D&bars=365"',
       "/why-this-exists": '"/why-this-exists"',
+      "/research/day-shapes": '"/research/day-shapes"',
       "/tools/experiments": '"/tools/experiments"',
       "/tools/weather-research": '"/tools/weather-research"',
       "/tools/updates": '"/tools/updates"',

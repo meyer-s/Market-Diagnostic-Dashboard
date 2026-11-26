@@ -1,8 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import DetailsDisclosure from "../ui/DetailsDisclosure";
-import styles from "./SpyRangeOutlook.module.css";
+import styles from "./SessionRangeOutlook.module.css";
 
 interface Forecast {
+  unit?: string;
+  early_close?: boolean;
+  lead?: number;
+  vix_origin?: string | null;
   origin: string;
   target: string;
   opens: string;
@@ -18,6 +22,8 @@ interface Forecast {
 }
 
 interface Outlook {
+  symbol?: string;
+  message?: string;
   latest: Forecast | null;
   recent: Forecast[];
   tracking: {
@@ -31,9 +37,12 @@ interface Outlook {
   };
 }
 
-const endpoint = "/market-weather-data/spy-outlook.json";
+
 const percent = (v: number) => `${(100 * v).toFixed(2)}%`;
-const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
+const movement = (value: number, unit: string) => {
+  if (unit === "USD") return value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: value < .1 ? 4 : 2 });
+  return `${value.toLocaleString("en-US", { maximumFractionDigits: value < 1 ? 5 : 2 })} ${unit}`;
+};
 const sessionDate = (date: string) => new Date(date + "T12:00:00Z").toLocaleDateString("en-US", {
   timeZone: "America/New_York", month: "short", weekday: "short", day: "numeric", year: "numeric",
 });
@@ -53,9 +62,11 @@ function ContextReading({ label, value, children }: { label: string; value: stri
   );
 }
 
-export default function SpyRangeOutlook() {
+export default function SessionRangeOutlook({ symbol }: { symbol: string }) {
   const [outlook, setOutlook] = useState<Outlook | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState("");
+  const isSpy = symbol === "SPY";
+  const endpoint = isSpy ? "/market-weather-data/spy-outlook.json" : `/market-weather-data/outlook?symbol=${encodeURIComponent(symbol)}`;
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
@@ -67,12 +78,13 @@ export default function SpyRangeOutlook() {
       setNow(Date.now());
       try {
         const response = await fetch(endpoint, { cache: "no-store", signal: controller.signal });
-        if (!response.ok) throw new Error("Forecast unavailable");
         const payload: Outlook = await response.json();
+        if (!response.ok) throw new Error(payload.message || "The forecast feed is unavailable.");
+        if (!isSpy && payload.symbol !== symbol) throw new Error("The forecast feed returned a different instrument.");
         if (!Array.isArray(payload.recent) || !payload.tracking) throw new Error("Invalid forecast");
-        if (!controller.signal.aborted) { setOutlook(payload); setFailed(false); }
-      } catch {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) { setOutlook(payload); setFailure(""); }
+      } catch (err) {
+        if (!controller.signal.aborted) setFailure(err instanceof Error && !err.message.includes("JSON") ? err.message : "The forecast feed is unavailable.");
       } finally { pending = false; }
     };
     void read();
@@ -80,18 +92,18 @@ export default function SpyRangeOutlook() {
     const resume = () => { if (document.visibilityState === "visible") void read(); };
     document.addEventListener("visibilitychange", resume);
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", resume); };
-  }, []);
+  }, [endpoint, isSpy, symbol]);
 
   const f = outlook?.latest;
   const stats = outlook?.tracking;
   const beforeOpen = f ? now < Date.parse(f.opens) : false;
   const afterClose = f ? now >= Date.parse(f.closes) : false;
-  const shortSession = f && Date.parse(f.closes) - Date.parse(f.opens) < 6.5 * 3_600_000;
+  const shortSession = f?.early_close ?? (isSpy && f && Date.parse(f.closes) - Date.parse(f.opens) < 6.5 * 3_600_000);
   const medianPosition = f && f.high > f.low ? 100 * (f.median - f.low) / (f.high - f.low) : null;
   return (
-    <section aria-labelledby="spy-outlook-title" className="surface-card-strong px-4 text-stealth-50 tabular-nums md:px-6">
+    <section aria-labelledby="session-outlook-title" className="surface-card-strong px-4 text-stealth-50 tabular-nums md:px-6">
       <header className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1 border-b border-stealth-700 py-3">
-        <h2 id="spy-outlook-title" className="text-lg font-bold tracking-tight">SPY session outlook</h2>
+        <h2 id="session-outlook-title" className="text-lg font-bold tracking-tight">{symbol} session outlook</h2>
         {f && <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-stealth-300">
           <span>{beforeOpen ? "Next session" : afterClose ? "Last published session" : "Current session"} · <time dateTime={f.target}>{sessionDate(f.target)}</time></span>
           {shortSession && <span className="text-[var(--field-caution)]">Early close {new Date(f.closes).toLocaleTimeString("en-US", {
@@ -100,13 +112,13 @@ export default function SpyRangeOutlook() {
         </div>}
       </header>
       {!f || !stats ? <p className="py-3 text-sm" role="status">
-        {failed ? "The forecast feed is unavailable." : outlook ? "Waiting for the first pre-open forecast." : "Loading the SPY forecast…"}
+        {failure || outlook?.message || (outlook ? "Waiting for the first pre-open forecast." : `Loading the ${symbol} forecast…`)}
       </p> : <>
         <div className="grid items-center gap-4 py-4 md:grid-cols-[1fr_1.15fr] md:gap-6 lg:gap-10">
           <div className="min-w-0">
             <h3 className={styles.label}>High-to-low range · 80% interval</h3>
             <p className={styles.interval}>{percent(f.low)}<span className="mx-1 font-normal text-stealth-500">–</span>{percent(f.high)}</p>
-            <p className="text-sm text-stealth-300">{usd(f.low * f.close)}–{usd(f.high * f.close)} of movement</p>
+            <p className="text-sm text-stealth-300">{movement(f.low * f.close, f.unit ?? "USD")}–{movement(f.high * f.close, f.unit ?? "USD")} of movement{f.lead === 2 ? " at the input close" : ""}</p>
             <div className="max-w-sm">
               {medianPosition !== null && <div className={styles.rail} aria-hidden="true">
                 <span className={styles.marker} style={{ left: `${medianPosition}%` }} />
@@ -117,12 +129,13 @@ export default function SpyRangeOutlook() {
             </div>
           </div>
           <dl className="grid grid-cols-2 items-start gap-4 self-stretch border-t border-stealth-700 pt-4 md:gap-6 md:border-l md:border-t-0 md:pl-6 md:pt-1">
-            <ContextReading label="VIX / VIX3M" value={f.vix_vix3m?.toFixed(3) ?? null}>
+            <ContextReading label="Market VIX / VIX3M" value={f.vix_vix3m?.toFixed(3) ?? null}>
               {f.vix_vix3m != null && (f.vix_vix3m > 1
                 ? <><strong className="text-[var(--field-caution)]">Inverted</strong> · 1-month above 3-month</>
                 : f.vix_vix3m < 1 ? "1-month below 3-month" : "Flat · equal readings")}
+              {f.vix_origin && f.vix_origin !== f.origin && <span className="block">As of {sessionDate(f.vix_origin)}</span>}
             </ContextReading>
-            <ContextReading label="SPY liquidity stress" value={f.liquidity?.toFixed(2) ?? null}>
+            <ContextReading label={`${symbol} liquidity stress`} value={f.liquidity?.toFixed(2) ?? null}>
               Price movement per dollar traded vs. its recent baseline
             </ContextReading>
           </dl>
@@ -132,16 +145,17 @@ export default function SpyRangeOutlook() {
           <span>Issued <time dateTime={f.issued_at}>{et(f.issued_at)} ET</time></span>
           {shortSession && <span>Calibration includes regular-length sessions.</span>}
         </div>
-        {failed && <p className="pb-3 text-sm" role="status">Refresh unavailable. Showing the last loaded forecast.</p>}
+        {(failure || outlook.message) && <p className="pb-3 text-sm" role="status">{failure || outlook.message} Showing the last saved forecast.</p>}
         <DetailsDisclosure label="Forward tracking" inlinePreview preview={`${stats.scored} scored · ${stats.issued - stats.scored} pending`}>
           <div className="space-y-2 pb-2 text-sm text-stealth-200">
             {stats.scored > 0 ? <>
               <p>Inside the 80% interval on {stats.inside}/{stats.scored} sessions ({(100*stats.inside/stats.scored).toFixed(1)}%). Above {stats.above} · Below {stats.below}.</p>
               {stats.mean_crps != null && stats.baseline_crps != null && <p>Mean distribution error (CRPS) · Model {(100*stats.mean_crps).toFixed(3)} vs. trailing 60 sessions {(100*stats.baseline_crps).toFixed(3)} percentage points. Lower is better.</p>}
             </> : <p>The first result will appear after the target session closes and the daily range is available.</p>}
+            <p className="text-stealth-300">{isSpy ? "SPY uses its frozen three-input model with 252-session calibration." : `The ${symbol} interval scales its trailing 20-session average range using up to 252 completed targets for this instrument. Inputs precede the target by ${f.lead ?? 1} trading session${f.lead === 2 ? "s" : ""}.`}</p>
             <p className="text-stealth-300">Each forecast is saved before the regular session opens. Actual range is (session high − low) divided by the previous close.</p>
             <table className={`${styles.history} w-full text-left text-xs sm:text-sm`}>
-              <caption className="sr-only">Latest issued SPY forecasts and realized ranges</caption>
+              <caption className="sr-only">Latest issued {symbol} forecasts and realized ranges</caption>
               <thead className="text-stealth-300"><tr>{["Session", "80% interval", "Actual range", "Result"].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
               <tbody>{outlook.recent.map(row => <tr key={row.target}>
                 <th scope="row" className="font-medium">{row.target}</th>

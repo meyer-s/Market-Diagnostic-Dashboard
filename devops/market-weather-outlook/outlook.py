@@ -32,7 +32,7 @@ def day(ts):
     return ts.date().isoformat()
 
 
-def fetch(symbol, start, end):
+def fetch(symbol, start, end, *, with_metadata=False):
     params = {"period1": int(start.timestamp()), "period2": int((end + pd.Timedelta(days=1)).timestamp()),
               "interval": "1d", "events": "history", "includeAdjustedClose": "true"}
     errors = []
@@ -44,16 +44,29 @@ def fetch(symbol, start, end):
             chart = r.json()["chart"]["result"][0]
             if chart["meta"]["symbol"] != symbol:
                 raise ValueError("Mismatched instrument")
-            dates = pd.to_datetime(chart["timestamp"], unit="s", utc=True).tz_convert("America/New_York").tz_localize(None).normalize()
+            stamps = pd.to_datetime(chart["timestamp"], unit="s", utc=True).tz_convert(chart["meta"]["exchangeTimezoneName"]).tz_localize(None)
+            dates = stamps.normalize()
             df = pd.DataFrame(chart["indicators"]["quote"][0], index=dates)
             if symbol == "SPY":
                 df["adj"] = chart["indicators"]["adjclose"][0]["adjclose"]
+            # Overnight instruments can append a live intraday tick to today's dated daily bar.
+            if (with_metadata and len(stamps) > 1 and dates[-1] == dates[-2]
+                    and stamps[-2] == dates[-2] and stamps[-1] > stamps[-2]):
+                dates, df = dates[:-1], df.iloc[:-1]
             if not dates.is_monotonic_increasing or dates.has_duplicates:
                 raise ValueError("Unexpected source dates")
-            return df.replace([np.inf, -np.inf], np.nan)
+            df = df.replace([np.inf, -np.inf], np.nan)
+            return (df, chart["meta"]) if with_metadata else df
         except (TypeError, IndexError, KeyError, ValueError, requests.RequestException) as exc:
             errors.append(str(exc))
     raise RuntimeError(f"{symbol} daily history unavailable: {errors[-1]}")
+
+
+def liquidity_multiple(bars):
+    impact = np.log(bars.close).diff().abs() / (bars.close * bars.volume)
+    smoothed = pd.concat([impact.rolling(h,min_periods=1).mean() for h in range(8,65)],axis=1)
+    ema = smoothed.ewm(span=128,adjust=False,ignore_na=False).mean()
+    return (smoothed / ema.where(ema>0)).mean(axis=1).where(impact.notna())
 
 
 def market_frame(calendar, origin):
@@ -68,10 +81,7 @@ def market_frame(calendar, origin):
     f["close"] = spy.close
     f["range"] = (spy.high-spy.low)/spy.close.shift()
     f["rv14"] = np.log(spy.adj).diff().rolling(14).std()*np.sqrt(252)
-    impact = np.log(spy.close).diff().abs() / (spy.close * spy.volume)
-    smoothed = pd.concat([impact.rolling(h,min_periods=1).mean() for h in range(8,65)],axis=1)
-    ema = smoothed.ewm(span=128,adjust=False,ignore_na=False).mean()
-    f["liquidity"] = (smoothed / ema.where(ema>0)).mean(axis=1).where(impact.notna())
+    f["liquidity"] = liquidity_multiple(spy)
     # Recent histories suffice for the 252 forecast errors. The longer SPY history
     # initializes the same liquidity carrier used by the research replay.
     index_start = origin - pd.Timedelta(days=510)
@@ -99,16 +109,16 @@ def raw_grid(frame):
     return np.maximum(0, np.sort(np.column_stack(columns),axis=1))
 
 
-def forecast(frame, issued_history):
+def forecast(frame, issued_history, grid=raw_grid, lead=1, observed_reference=False):
     # For each of the last 252 completed targets, compare the observed range
     # with the raw forecast from the preceding close. Prefer frozen live inputs.
-    sample = frame.iloc[-253:]
-    if len(sample) != 253:
+    sample = frame.iloc[-(252 + lead):]
+    if len(sample) != 252 + lead:
         raise ValueError("Insufficient calibration history")
-    raw = raw_grid(sample)
-    actual = sample["range"].iloc[1:].to_numpy(copy=True)
-    previous = raw[:-1].copy()
-    for i, session in enumerate(sample.index[1:]):
+    raw = grid(sample)
+    actual = sample["range"].iloc[lead:].to_numpy(copy=True)
+    previous = raw[:-lead].copy()
+    for i, session in enumerate(sample.index[lead:]):
         historic = issued_history.get(day(session))
         if historic:
             previous[i] = historic[0]
@@ -117,8 +127,9 @@ def forecast(frame, issued_history):
     ratios = actual[:,None] / np.where(previous>0,previous,np.nan)
     if not np.isfinite(raw[-1]).all() or np.isfinite(ratios).sum(axis=0).min()<200:
         raise ValueError("Incomplete origin or calibration inputs")
-    reference = sample["range"].iloc[-60:].to_numpy()
-    if not np.isfinite(reference).all():
+    ranges = sample["range"].tail(80).dropna() if observed_reference else sample["range"]
+    reference = ranges.iloc[-60:].to_numpy()
+    if len(reference) != 60 or not np.isfinite(reference).all():
         raise ValueError("Incomplete 60-session reference")
     scales = [np.nanquantile(ratios[:,j],p) for j,p in enumerate(LEVELS)]
     calibrated = np.sort(np.maximum(0,raw[-1]*scales))
@@ -157,44 +168,50 @@ def settle(db, frame, now):
                    (target,now.isoformat(),float(value),crps(atoms,value),crps(doc["reference"],value),side))
 
 
-def issue(db, frame, origin, target, opens, closes, now, clock=None):
+def issue(db, frame, origin, target, opens, closes, now, clock=None, *,
+          version=VERSION, grid=raw_grid, lead=1, features=FEATURES, extra=None, observed_reference=False):
     if now >= opens or frame.index[-1] != origin:
         return
     if db.execute("SELECT 1 FROM issued WHERE target=?",(day(target),)).fetchone():
         return
-    history = {t:(json.loads(doc)["raw"],actual) for t,doc,actual in db.execute(
+    history = {}
+    for t,doc,actual in db.execute(
         "SELECT i.target,i.evidence,s.actual FROM issued i LEFT JOIN settled s USING(target) WHERE i.version=?",
-        (VERSION,))}
-    raw,quantiles,reference = forecast(frame,history)
+        (version,)):
+        saved = json.loads(doc)
+        if saved.get("lead",1) == lead:
+            history[t] = (saved["raw"],actual)
+    raw,quantiles,reference = forecast(frame,history,grid=grid,lead=lead,observed_reference=observed_reference)
     row = frame.loc[origin]
     def optional(k):
         return float(row[k]) if np.isfinite(row[k]) else None
     doc = {"raw":raw,"quantiles":quantiles,"reference":reference,"close":float(row.close),
            "liquidity":optional("liquidity"),"vix_vix3m":optional("vix_vix3m"),
-           "features":{k:float(row[k]) for k in FEATURES}}
+           "features":{k:float(row[k]) for k in features}, **(extra or {})}
     if clock is not None:
         now = clock()
         if now >= opens:
             return
     db.execute("INSERT OR IGNORE INTO issued VALUES (?,?,?,?,?,?,?)",
-               (day(target),day(origin),now.isoformat(),opens.isoformat(),closes.isoformat(),VERSION,encoded(doc)))
+               (day(target),day(origin),now.isoformat(),opens.isoformat(),closes.isoformat(),version,encoded(doc)))
 
 
-def snapshot(db, now):
+def snapshot(db, now, version=VERSION):
     records = []
     for target,origin,issued_at,opens,closes,version,doc,actual in db.execute("""
         SELECT i.target,i.origin,i.issued_at,i.opens,i.closes,i.version,i.evidence,s.actual
-        FROM issued i LEFT JOIN settled s USING(target) WHERE i.version=? ORDER BY target DESC LIMIT 20""",(VERSION,)):
+        FROM issued i LEFT JOIN settled s USING(target) WHERE i.version=? ORDER BY target DESC LIMIT 20""",(version,)):
         saved=json.loads(doc)
         q=saved["quantiles"]
         records.append(dict(target=target,origin=origin,issued_at=issued_at,opens=opens,closes=closes,
                             low=q[1],median=q[9],high=q[-2],close=saved["close"],actual=actual,
-                            liquidity=saved["liquidity"],vix_vix3m=saved["vix_vix3m"]))
+                            liquidity=saved["liquidity"],vix_vix3m=saved["vix_vix3m"],
+                            **{k:saved[k] for k in ("unit","early_close","lead","vix_origin") if k in saved}))
     total,done,inside,above,below,score,reference = db.execute("""
         SELECT count(*),count(s.target),sum(s.tail='inside'),sum(s.tail='above'),sum(s.tail='below'),
                avg(s.crps),avg(s.baseline_crps)
-        FROM issued i LEFT JOIN settled s USING(target) WHERE i.version=?""",(VERSION,)).fetchone()
-    return dict(version=VERSION,checked_at=now.isoformat(),latest=records[0] if records else None,
+        FROM issued i LEFT JOIN settled s USING(target) WHERE i.version=?""",(version,)).fetchone()
+    return dict(version=version,checked_at=now.isoformat(),latest=records[0] if records else None,
                 recent=records,tracking=dict(issued=total,scored=done,inside=inside or 0,above=above or 0,
                 below=below or 0,mean_crps=score,baseline_crps=reference))
 

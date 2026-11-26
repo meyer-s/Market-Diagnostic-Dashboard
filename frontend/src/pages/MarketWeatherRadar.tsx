@@ -29,7 +29,7 @@ import {
 import MarketWeatherCanvas from "../components/marketWeather/MarketWeatherCanvas";
 import MarketWeatherMethodologyReport from "../components/marketWeather/MarketWeatherMethodologyReport";
 import MarketWeatherResearchLab from "../components/marketWeather/MarketWeatherResearchLab";
-import SpyRangeOutlook from "../components/marketWeather/SpyRangeOutlook";
+import SessionRangeOutlook from "../components/marketWeather/SessionRangeOutlook";
 import MarketLoading from "../components/ui/MarketLoading";
 import { useApi } from "../hooks/useApi";
 import type {
@@ -56,6 +56,7 @@ import {
 } from "../utils/marketWeatherQuery";
 import type { MarketTimelineWindow } from "../utils/marketWeatherTimeline";
 
+const DayShapeDictionary = lazy(() => import("../components/marketWeather/DayShapeDictionary"));
 const MarketWeatherComparisonLab = lazy(
   () => import("../components/marketWeather/MarketWeatherComparisonLab"),
 );
@@ -236,7 +237,8 @@ export default function MarketWeatherRadar() {
     comparisonEndpoint,
     { retainPreviousData: false },
   );
-  const data = singleApi.data;
+  const data = comparisonMode === "single" && singleApi.data
+    && normalizePairSymbol(singleApi.data.symbol) === normalizePairSymbol(applied.symbol) ? singleApi.data : null;
   const comparisonData = comparisonApi.data;
   const loading = comparisonMode === "pair" ? comparisonApi.loading : singleApi.loading;
   const error = comparisonMode === "pair" ? comparisonApi.error : singleApi.error;
@@ -655,7 +657,7 @@ export default function MarketWeatherRadar() {
         </div>
       </section>
 
-      <SpyRangeOutlook />
+
 
       <section className="surface-card-strong p-3 sm:p-4">
         {data || (comparisonMode === "pair" && comparisonData) ? (
@@ -990,6 +992,13 @@ export default function MarketWeatherRadar() {
           <div className="mt-1 text-rose-200/80">{error}</div>
         </section>
       ) : null}
+
+      <SessionRangeOutlook key={applied.symbol} symbol={applied.symbol} />
+      {languageView === "dictionary" && comparisonMode === "single" && !loading && !data?.research && (
+        <Suspense fallback={<p role="status">Loading day shapes…</p>}>
+          <DayShapeDictionary symbol={applied.symbol} />
+        </Suspense>
+      )}
 
       {data ? (
         <>

@@ -121,7 +121,9 @@ describe("MarketWeatherRadar report state", () => {
   beforeEach(() => {
     useApiMock.mockReset();
     useApiMock.mockImplementation((endpoint: string) => ({
-      data: endpoint.includes("/market-weather/compare") ? COMPARISON_DATA : endpoint ? DATA : null,
+      data: endpoint.includes("/market-weather/compare") ? COMPARISON_DATA : endpoint
+        ? { ...DATA, symbol: new URL(endpoint, "https://example.test").searchParams.get("symbol") ?? DATA.symbol }
+        : null,
       loading: false,
       error: null,
       refetch: vi.fn(),
@@ -141,6 +143,8 @@ describe("MarketWeatherRadar report state", () => {
     expect(firstEndpoint).toContain("timeframe=15m");
     expect(firstEndpoint).toContain("bars=913");
     expect(firstEndpoint).not.toContain("symbol=SPY");
+    const outlook = screen.getByRole("region", { name: "IWM session outlook" });
+    expect(screen.getByTestId("field-surface").compareDocumentPosition(outlook) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("writes a canonical recipe on Analyze and keeps presentation state linkable", async () => {

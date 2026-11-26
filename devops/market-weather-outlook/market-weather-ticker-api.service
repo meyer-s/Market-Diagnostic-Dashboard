@@ -1,0 +1,22 @@
+[Unit]
+Description=Serve ticker-specific Market Weather forecasts and observed day shapes
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/Market-Diagnostic-Dashboard/devops/market-weather-outlook
+ExecStart=/home/ubuntu/analysis/early-warning/live-env/venv/bin/python -m gunicorn --bind 127.0.0.1:8767 --workers 2 --threads 3 --timeout 75 ticker_outlook:application
+Restart=on-failure
+StateDirectory=market-weather-outlook
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/home/ubuntu/analysis/early-warning/live-env/ticker-api-libs
+
+[Install]
+WantedBy=multi-user.target

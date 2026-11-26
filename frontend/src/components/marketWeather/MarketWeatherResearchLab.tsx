@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+
 import { Activity, ArrowRight, BookOpen, ChevronDown, FlaskConical, Info, Layers, RotateCcw } from "lucide-react";
 import {
   Area,
@@ -13,6 +14,7 @@ import {
   YAxis,
 } from "recharts";
 
+import DayShapeReading from "./DayShapeReading";
 import { useSiteTheme } from "../../theme/SiteThemeProvider";
 import type {
   MarketWeatherAnalogStatus,
@@ -47,6 +49,8 @@ import type {
 } from "../../utils/marketWeatherTimeline";
 
 type DerivativeKey = "pressure" | "velocity" | "acceleration" | "jerk" | "snap";
+
+const DayShapeDictionary = lazy(() => import("./DayShapeDictionary"));
 
 function readThemeColor(name: string, fallback: string): string {
   if (typeof window === "undefined") return fallback;
@@ -1759,7 +1763,7 @@ export default function MarketWeatherResearchLab(props: MarketWeatherResearchLab
   const viewOptions: MarketWeatherLanguageView[] = ["now", "dictionary", "methods"];
   const labels: Record<MarketWeatherLanguageView, { tab: string; title: string; description: string }> = {
     now: { tab: "Now", title: "Current market state", description: "How the current reading formed and how its measured components changed together over time." },
-    dictionary: { tab: "Dictionary", title: "Learned state dictionary", description: "Measured state definitions relative to this window’s earlier model-fit baseline." },
+    dictionary: { tab: "Dictionary", title: "Learned state dictionary", description: "Completed-session day shapes and daily field states relative to the earlier model-fit baseline." },
     methods: { tab: "Methods", title: "Methods and evidence", description: "Higher-order layers, experimental sequences, validation checks, references, and limitations." },
   };
 
@@ -1779,7 +1783,7 @@ export default function MarketWeatherResearchLab(props: MarketWeatherResearchLab
                 type="button"
                 role="tab"
                 id={`field-language-${option}-tab`}
-                aria-controls={lexicon?.archetypes.length && view === option ? `field-language-${option}-panel` : undefined}
+                aria-controls={(option === "dictionary" || lexicon?.archetypes.length) && view === option ? `field-language-${option}-panel` : undefined}
                 aria-selected={view === option}
                 tabIndex={view === option ? 0 : -1}
                 onClick={() => chooseView(option)}
@@ -1809,10 +1813,20 @@ export default function MarketWeatherResearchLab(props: MarketWeatherResearchLab
         </div>
       </header>
 
-      {lexicon?.archetypes.length ? (
+      {view === "now" && <div className="px-3 pt-3 sm:px-4">
+        <DayShapeReading key={props.symbol} symbol={props.symbol} onDictionary={() => {
+          chooseView("dictionary");
+          window.requestAnimationFrame(() => document.getElementById("field-language-dictionary-tab")?.focus());
+        }} />
+      </div>}
+
+      {view === "dictionary" || lexicon?.archetypes.length ? (
         <div id={`field-language-${view}-panel`} role="tabpanel" aria-labelledby={`field-language-${view}-tab`} className="min-w-0 p-3 sm:p-4">
           {view === "now" ? <CurrentStateView {...props} /> : null}
-          {view === "dictionary" ? <DictionaryView research={research} /> : null}
+          {view === "dictionary" && <div className="space-y-6">
+            <Suspense fallback={<p role="status">Loading day shapes…</p>}><DayShapeDictionary symbol={props.symbol} /></Suspense>
+            {lexicon?.archetypes.length ? <DictionaryView research={research} /> : <p className="text-sm text-stealth-300">More history is needed to calibrate daily field states.</p>}
+          </div>}
           {view === "methods" ? <MethodsView research={research} symbol={props.symbol} timeframe={props.timeframe} barSize={props.barSize} /> : null}
         </div>
       ) : (

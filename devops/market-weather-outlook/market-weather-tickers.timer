@@ -1,0 +1,9 @@
+[Unit]
+Description=Update ticker forecasts across exchange sessions
+
+[Timer]
+OnCalendar=*-*-* *:05,20,35,50:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

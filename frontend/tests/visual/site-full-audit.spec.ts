@@ -124,6 +124,7 @@ const indicatorCodes = [
 ] as const;
 
 const baseTargets: AuditTarget[] = [
+  { id: "day-shape-forms", name: "Day shapes in the field dictionary", path: "/market-weather?symbol=QQQ&view=dictionary#day-shapes", group: "route", template: "MarketWeatherSingle" },
   { id: "01-dashboard", name: "Dashboard", path: "/", group: "route", template: "Dashboard" },
   { id: "02-vision", name: "Vision", path: "/vision", group: "route", template: "Vision" },
   {
@@ -431,6 +432,7 @@ const retiredLegacyTargets: AuditTarget[] = [
 ];
 
 const redirectPaths = [
+  "/research/day-shapes",
   "/why-this-exists",
   "/tools/experiments",
   "/tools/weather-research",
@@ -1146,6 +1148,7 @@ test("capture every route, state, indicator, and recap at full page height", asy
       isCompleteAudit && viewport.name === "desktop"
         ? [
             ["/why-this-exists", "/vision"],
+            ["/research/day-shapes", "/market-weather"],
             ["/tools/experiments", "/tools/recap"],
             ["/tools/weather-research", "/tools/recap"],
             ["/tools/updates", "/tools/recap"],

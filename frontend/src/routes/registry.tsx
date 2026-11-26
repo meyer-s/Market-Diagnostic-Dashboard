@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactElement } from "react";
-import { Link, Navigate, Route, Routes, matchPath, useParams } from "react-router-dom";
+import { Link, Navigate, Route, Routes, matchPath, useLocation, useParams } from "react-router-dom";
 
 import PageState from "../components/ui/PageState";
 
@@ -27,6 +27,11 @@ const RealEstateDiagnostic = lazy(() => import("../pages/RealEstateDiagnostic"))
 const BlsReleaseLens = lazy(() => import("../features/bls/BlsReleaseLens"));
 const DollarParticipation = lazy(() => import("../pages/DollarParticipation"));
 const PortfolioStressLab = lazy(() => import("../pages/PortfolioStressLab"));
+function LegacyDayShapesRedirect() {
+  const params = new URLSearchParams(useLocation().search);
+  params.set("view", "dictionary");
+  return <Navigate replace to={`/market-weather?${params}#day-shapes`} />;
+}
 
 type NavGroup = "primary" | "tools" | "footer";
 type ToolGroup = "market-views" | "asset-classes" | "research";
@@ -124,6 +129,7 @@ export const routeRegistry: AppRouteDefinition[] = [
   { path: "/s/:shareId", analyticsName: "Portfolio Stress Lab", element: <PortfolioStressLab /> },
   { path: "/research/portfolio-stress-lab", label: "Portfolio Stress Lab", analyticsName: "Portfolio Stress Lab", navGroup: "tools", toolGroup: "research", visible: true, activeMatch: "/research/portfolio-stress-lab", element: <PortfolioStressLab /> },
   { path: "/market-weather", label: "Market Field Language", analyticsName: "Market Field Language", navGroup: "tools", toolGroup: "research", visible: true, activeMatch: "/market-weather", element: <MarketWeatherRadar /> },
+  { path: "/research/day-shapes", analyticsName: "Market Field Language", element: <LegacyDayShapesRedirect /> },
   { path: "/secret/options", analyticsName: "Secret Options", element: <SecretOptions /> },
   { path: "/tools/recap", label: "Recap", analyticsName: "Recap", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/tools/recap", element: <RecapIndex /> },
   { path: "/news", label: "News", analyticsName: "Market News", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/news", element: <MarketNews /> },
