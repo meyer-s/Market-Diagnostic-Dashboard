@@ -5,13 +5,16 @@ export const reviewCadences = ["monthly", "quarterly", "annual"] as const;
 export type ReviewCadence = (typeof reviewCadences)[number];
 export const reviewLabel = { monthly: "Monthly review", quarterly: "Quarterly review", annual: "Annual review" };
 const monthFormat = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+const cutoffFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 export function reviewEdition(post: UpdatePostListItem) {
   if (!post.tags.includes("periodic-review")) return null;
   for (const cadence of reviewCadences) {
     const prefix = `market-review-${cadence}-`;
     if (!post.tags.includes(cadence) || !post.slug.startsWith(prefix)) continue;
-    const period = post.slug.slice(prefix.length);
+    const match = /^([\da-z-]+?)(?:-through-(\d{4}-\d{2}-\d{2}))?$/.exec(post.slug.slice(prefix.length));
+    if (!match) continue;
+    const [, period, cutoff] = match;
     let label: string;
     if (cadence === "monthly" && /^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
       label = monthFormat.format(new Date(period + "-01T00:00:00Z"));
@@ -22,7 +25,15 @@ export function reviewEdition(post: UpdatePostListItem) {
     } else {
       return null;
     }
-    return { cadence, period, label, post };
+    if (cutoff) {
+      const day = new Date(cutoff + "T00:00:00Z");
+      if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== cutoff) return null;
+      const cutoffPeriod = cadence === "monthly" ? cutoff.slice(0, 7) : cadence === "annual"
+        ? cutoff.slice(0, 4) : cutoff.slice(0, 4) + "-q" + (Math.floor(day.getUTCMonth() / 3) + 1);
+      if (cutoffPeriod !== period) return null;
+      label += " through " + cutoffFormat.format(day);
+    }
+    return { cadence, period, cutoff, label, post };
   }
   return null;
 }
@@ -43,5 +54,7 @@ export async function loadReviewEditions(signal: AbortSignal) {
     }
     if (page.length < limit) break;
   }
-  return Array.from(editions.values()).sort((a, b) => b.period.localeCompare(a.period));
+  return Array.from(editions.values()).sort((a, b) =>
+    b.period.localeCompare(a.period) || Number(!b.cutoff) - Number(!a.cutoff) ||
+    (b.cutoff ?? "").localeCompare(a.cutoff ?? ""));
 }

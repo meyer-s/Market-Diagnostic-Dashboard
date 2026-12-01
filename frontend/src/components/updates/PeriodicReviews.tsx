@@ -7,7 +7,7 @@ function editionLink(edition: ReviewEdition) {
 }
 
 export default function PeriodicReviews({ compact = false }: { compact?: boolean }) {
-  const [editions, setEditions] = useState<ReviewEdition[]>([]);
+  const [editions, setEditions] = useState<ReviewEdition[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -24,16 +24,18 @@ export default function PeriodicReviews({ compact = false }: { compact?: boolean
       <button className="font-semibold underline" onClick={() => setAttempt(attempt + 1)}>Retry reviews</button>
     </p>
   );
-  if (!editions.length) return null;
 
   const Heading = compact ? "h3" : "h2";
   const CardHeading = compact ? "h4" : "h3";
   return (
-    <section aria-label="Periodic reviews" className="mb-5 min-w-0">
+    <section id="periodic-reviews" aria-label="Periodic reviews" className="mb-5 min-w-0 scroll-mt-24">
       <Heading className="mb-3 text-lg font-semibold text-stealth-100">Periodic reviews</Heading>
+      {!editions?.length && <p className="surface-card p-4 text-sm text-stealth-300" role="status">
+        {editions ? "No monthly, quarterly or annual reviews have been published yet." : "Loading review editions…"}
+      </p>}
       <div className="grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
         {reviewCadences.map((cadence) => {
-          const [latest, ...earlier] = editions.filter((entry) => entry.cadence === cadence);
+          const [latest, ...earlier] = (editions ?? []).filter((entry) => entry.cadence === cadence);
           if (!latest) return null;
           const genericTitle = /^Market Diagnostic (monthly|quarterly|annual) review\s*[·–-]/i.test(latest.post.title);
           return (
@@ -44,8 +46,8 @@ export default function PeriodicReviews({ compact = false }: { compact?: boolean
                 {!genericTitle && <p className="mt-2 text-sm font-semibold text-stealth-100">{latest.post.title}</p>}
                 {latest.post.summary && <p className="mt-2 line-clamp-3 text-sm leading-6 text-stealth-300">{latest.post.summary}</p>}
               </Link>
-              {!compact && earlier.length > 0 && (
-                <details className="mt-3 border-t border-stealth-700 pt-2">
+              {earlier.length > 0 && (
+                <details open={earlier.length <= 3} className="mt-3 border-t border-stealth-700 pt-2">
                   <summary className="cursor-pointer py-2 text-sm font-semibold text-stealth-200">
                     Earlier {cadence} reviews ({earlier.length})
                   </summary>

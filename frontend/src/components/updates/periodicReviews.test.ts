@@ -29,4 +29,13 @@ describe("published review editions", () => {
     expect(editions.map((edition) => edition.label)).toEqual(["Q1 2026", "Q4 2025"]);
     expect(vi.mocked(apiFetch).mock.calls[1][0]).toContain("offset=100");
   });
+
+  it("keeps interim editions accessible after the completed period is published", async () => {
+    const interim = entry("quarterly", "2026-q4-through-2026-11-30");
+    expect(reviewEdition(interim)?.label).toBe("Q4 2026 through Nov 30");
+    expect(reviewEdition(entry("annual", "2026-through-2026-11-30"))?.label).toBe("2026 through Nov 30");
+    expect(reviewEdition(entry("quarterly", "2026-q4-through-2026-09-30"))).toBeNull();
+    vi.mocked(apiFetch).mockResolvedValueOnce([interim, entry("quarterly", "2026-q4")]);
+    expect((await loadReviewEditions(new AbortController().signal)).map(x => x.label)).toEqual(["Q4 2026", "Q4 2026 through Nov 30"]);
+  });
 });
