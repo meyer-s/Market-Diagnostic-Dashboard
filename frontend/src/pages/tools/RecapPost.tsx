@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import ChartGallery from "../../components/updates/ChartGallery";
 import UpdatesList from "../../components/updates/UpdatesList";
 import UpdatesViewer from "../../components/updates/UpdatesViewer";
+import { reviewEdition, reviewLabel } from "../../components/updates/reviewEditions";
 import { useApi } from "../../hooks/useApi";
 import type { UpdatePostDetail, UpdatePostListItem } from "../../types/updates";
 
@@ -18,7 +19,9 @@ export default function RecapPost() {
     data: post,
     loading: postLoading,
     error: postError,
-  } = useApi<UpdatePostDetail>(detailEndpoint);
+  } = useApi<UpdatePostDetail>(detailEndpoint, { retainPreviousData: false });
+  const edition = post && post.slug === slug ? reviewEdition(post) : null;
+  const readingLabel = edition ? reviewLabel[edition.cadence] : "Recap";
 
   const { data: recentData } = useApi<UpdatePostListItem[]>("/updates?limit=40&offset=0");
   const recentPosts = useMemo(
@@ -35,14 +38,14 @@ export default function RecapPost() {
   useEffect(() => {
     const originalTitle = document.title;
     if (post?.title) {
-      document.title = `${post.title} | Recap`;
+      document.title = `${post.title} | ${readingLabel}`;
     } else if (slug) {
       document.title = `Recap | ${slug}`;
     }
     return () => {
       document.title = originalTitle;
     };
-  }, [post?.title, slug]);
+  }, [post?.title, readingLabel, slug]);
 
   useEffect(() => {
     setRecentOpen(false);
@@ -68,13 +71,12 @@ export default function RecapPost() {
       <header className="flex items-center justify-between gap-3">
         <div>
           <span className="page-kicker">Research archive</span>
-          <p className="mt-2 text-sm text-stealth-300">Dedicated recap reading view</p>
         </div>
         <Link
           to="/tools/recap"
           className="inline-flex min-h-11 items-center rounded-xl border border-stealth-600 px-4 text-sm font-semibold text-stealth-200 hover:border-stealth-400 hover:text-stealth-100"
         >
-          All recaps
+          All recaps and reviews
         </Link>
       </header>
 

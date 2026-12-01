@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import UpdatesList from "../updates/UpdatesList";
+import PeriodicReviews from "../updates/PeriodicReviews";
+import { reviewEdition } from "../updates/reviewEditions";
 import { useApi } from "../../hooks/useApi";
 import type { UpdatePostDetail, UpdatePostListItem } from "../../types/updates";
 
@@ -26,9 +28,10 @@ export default function DashboardRecaps() {
   return (
     <section id="dashboard-recaps" className="surface-card-strong p-4" aria-labelledby="dashboard-recaps-heading">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 id="dashboard-recaps-heading" className="text-base font-semibold text-stealth-100">Market recaps</h2>
-        <Link to="/tools/recap" className="field-button field-button-secondary">All recaps</Link>
+        <h2 id="dashboard-recaps-heading" className="text-base font-semibold text-stealth-100">Market recaps and reviews</h2>
+        <Link to="/tools/recap" className="field-button field-button-secondary">Open archive</Link>
       </div>
+      <PeriodicReviews compact />
       {history.loading ? (
         <p className="py-6 text-sm text-stealth-300" role="status">Loading recap history…</p>
       ) : history.error ? (
@@ -49,7 +52,7 @@ export default function DashboardRecaps() {
           <div className="min-w-0">
             <div className="mb-2 flex items-center justify-end gap-3">
               {detail.error && <button type="button" className="text-sm font-semibold text-sky-200 underline underline-offset-4" onClick={detail.refetch}>Retry recap</button>}
-              <Link className="text-sm font-semibold text-sky-200 underline underline-offset-4" to={`/tools/recap/${selected.slug}`}>Open full recap</Link>
+              <Link className="text-sm font-semibold text-sky-200 underline underline-offset-4" to={`/tools/recap/${selected.slug}`}>{reviewEdition(selected) ? "Open full review" : "Open full recap"}</Link>
             </div>
             <div
               key={selected.id}

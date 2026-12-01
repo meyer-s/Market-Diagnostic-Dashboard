@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import SearchInput from "../../components/updates/SearchInput";
 import StatusFilterChips from "../../components/updates/StatusFilterChips";
 import UpdatesList from "../../components/updates/UpdatesList";
+import PeriodicReviews from "../../components/updates/PeriodicReviews";
 import { useApi } from "../../hooks/useApi";
 import type { UpdatePostListItem, UpdateStatus } from "../../types/updates";
 import { ErrorState } from "../../utils/componentUtils";
@@ -60,10 +61,7 @@ export default function RecapIndex() {
       <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <span className="page-kicker">Research archive</span>
-          <h1 className="page-title">Market Recaps</h1>
-          <p className="page-subtitle">
-            Browse published market-state recaps and open a dedicated reading view.
-          </p>
+          <h1 className="page-title">Market recaps and reviews</h1>
         </div>
         <div className="flex w-full flex-col gap-3 sm:flex-row lg:w-auto">
           <div className="sm:min-w-[280px]">
@@ -72,6 +70,7 @@ export default function RecapIndex() {
           <StatusFilterChips value={statusFilter} onChange={setStatusFilter} />
         </div>
       </header>
+      {statusFilter === "ALL" && !searchQuery && <PeriodicReviews />}
 
       {loading ? (
         <div
@@ -91,7 +90,7 @@ export default function RecapIndex() {
         <section aria-labelledby="recap-results-heading">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 id="recap-results-heading" className="text-lg font-semibold text-stealth-100">
-              Recap posts
+              All posts
             </h2>
             <p className="text-sm text-stealth-300" aria-live="polite">
               {posts.length} result{posts.length === 1 ? "" : "s"}

@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, LoadingState } from "../../utils/componentUtils
 import type { UpdatePostDetail } from "../../types/updates";
 import { UPDATE_STATUS_STYLES, formatUpdateDate } from "./updateStyles";
 import { splitUpdateSummary } from "./updateSummaryUtils";
+import { reviewEdition, reviewLabel } from "./reviewEditions";
 
 interface UpdatesViewerProps {
   post: UpdatePostDetail | null;
@@ -272,6 +273,8 @@ export default function UpdatesViewer({
   const shellClass = compact ? "surface-card p-4" : "min-h-[68vh] rounded-2xl border border-stealth-700 bg-stealth-800/90 p-5";
   const [fadeIn, setFadeIn] = useState(true);
   const postKey = post?.id ?? "empty";
+  const edition = post ? reviewEdition(post) : null;
+  const isReview = Boolean(edition);
 
   useEffect(() => {
     // Trigger a short fade-in whenever the displayed post changes.
@@ -281,8 +284,8 @@ export default function UpdatesViewer({
   }, [postKey]);
 
   const normalizedMarkdown = useMemo(
-    () => normalizeMarkdownSources(post?.content_markdown ?? ""),
-    [post?.content_markdown],
+    () => isReview ? post?.content_markdown ?? "" : normalizeMarkdownSources(post?.content_markdown ?? ""),
+    [isReview, post?.content_markdown],
   );
 
   const summaryParts = useMemo(() => splitUpdateSummary(post?.summary), [post?.summary]);
@@ -337,15 +340,15 @@ export default function UpdatesViewer({
         <header className={compact ? "border-b border-stealth-700 p-4" : "border-b border-stealth-700 px-5 py-5 md:px-6"}>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <span
-              className={`rounded-full px-2.5 py-1 text-xs font-semibold ${UPDATE_STATUS_STYLES[post.status].pill}`}
+              className={`rounded-full px-2.5 py-1 text-xs font-semibold ${edition ? "border border-pulse-500/40 text-pulse-300" : UPDATE_STATUS_STYLES[post.status].pill}`}
             >
-              {post.status}
+              {edition ? reviewLabel[edition.cadence] : post.status}
             </span>
-            <span className="text-xs text-stealth-500">{formatUpdateDate(post.created_at)}</span>
+            <span className="text-xs text-stealth-400">{edition?.label ?? formatUpdateDate(post.created_at)}</span>
             {post.pinned && <span className="ml-auto text-xs font-semibold text-stealth-300">PINNED</span>}
           </div>
           <Heading className={`${compact ? "text-base" : "text-2xl"} font-semibold text-stealth-100`}>{post.title}</Heading>
-          {summaryParts.lead && (
+          {!edition && summaryParts.lead && (
             <div className={compact ? "mt-3" : "mt-4 rounded-2xl border border-pulse-500/20 bg-gradient-to-r from-pulse-500/10 via-stealth-850/90 to-stealth-850/90 px-4 py-3"}>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-pulse-300/85">
                 AI Summary
@@ -360,7 +363,7 @@ export default function UpdatesViewer({
               ))}
             </div>
           )}
-          {!compact && post.tags.length > 0 && (
+          {!edition && !compact && post.tags.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
               {post.tags.map((tag) => (
                 <span
@@ -374,7 +377,7 @@ export default function UpdatesViewer({
           )}
         </header>
 
-        {(!compact || post.chart_urls.length > 0) && <section
+        {((!compact && !edition) || post.chart_urls.length > 0) && <section
           className="border-b border-stealth-700 px-5 py-5 md:px-6"
           data-evidence-panel="recap-gallery"
           data-evidence-state={post.chart_urls.length > 0 ? "complete" : "empty"}
@@ -416,7 +419,7 @@ export default function UpdatesViewer({
               remarkPlugins={[remarkGfm]}
               components={{
                 a: ({ node: _node, children, ...props }) => (
-                  <a {...props} className="underline underline-offset-2" target="_blank" rel="noreferrer noopener">
+                  <a {...props} className="underline underline-offset-2" target={props.href?.startsWith("#") ? undefined : "_blank"} rel="noreferrer noopener">
                     {children}
                   </a>
                 ),

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { UpdatePostListItem } from "../../types/updates";
 import { UPDATE_STATUS_STYLES, formatUpdateDate } from "./updateStyles";
+import { reviewEdition, reviewLabel } from "./reviewEditions";
 
 const MARKET_DIAGNOSTIC_SLUG_PREFIX = "market-diagnostic-";
 const MARKET_DIAGNOSTIC_SLUG_DATE_PATTERN = /^market-diagnostic-(\d{4})-(\d{2})-(\d{2})$/;
@@ -113,6 +114,7 @@ export default function UpdatesList({
       >
         {posts.map((post, index) => {
           const isActive = post.id === selectedId;
+          const edition = reviewEdition(post);
           const showFullTitle = isActive || post.id === focusedPostId;
           const isSpecialEventPost = post.tags.includes("event-summary") || post.tags.includes("jobs-day");
           const olderPost = posts[index + 1];
@@ -144,9 +146,9 @@ export default function UpdatesList({
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <div
-                      className={`rounded-full px-2 py-1 text-xs font-semibold ${UPDATE_STATUS_STYLES[post.status].pill}`}
+                      className={`rounded-full px-2 py-1 text-xs font-semibold ${edition ? "border border-pulse-500/40 text-pulse-300" : UPDATE_STATUS_STYLES[post.status].pill}`}
                     >
-                      {post.status}
+                      {edition ? reviewLabel[edition.cadence] : post.status}
                     </div>
                     {isSpecialEventPost && (
                       <div className="rounded-full border border-cyan-300/60 bg-cyan-500/20 px-2 py-1 text-xs font-semibold text-cyan-100">
@@ -154,7 +156,7 @@ export default function UpdatesList({
                       </div>
                     )}
                   </div>
-                  <div className="text-xs text-stealth-500">{formatUpdateDate(post.created_at)}</div>
+                  <div className="text-xs text-stealth-400">{edition?.label ?? formatUpdateDate(post.created_at)}</div>
                 </div>
                 <div
                   className={`${showFullTitle ? "break-words" : "line-clamp-2"} text-sm font-semibold text-stealth-100`}
