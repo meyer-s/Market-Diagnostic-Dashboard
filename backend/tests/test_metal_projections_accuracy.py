@@ -47,6 +47,34 @@ def test_short_history_does_not_receive_a_full_technical_score(monkeypatch):
     assert "error" in service.compute_metal_projection("AU", "Gold", "GLD")
 
 
+@pytest.mark.parametrize("session_count", [200, 220])
+def test_technical_score_has_a_neutral_center_and_tracks_persistent_direction(session_count):
+    dates = pd.date_range("2026-01-01", periods=session_count)
+    for daily_log_return, expected_label in [(0, "Neutral"), (0.003, "Strong"), (-0.003, "Weak")]:
+        prices = 100.0 * np.exp(daily_log_return * np.arange(session_count))
+        result = service.compute_metal_projection(
+            "AU", "Gold", "GLD", history=pd.DataFrame({"price": prices}, index=dates)
+        )
+
+        assert result["classification"] == expected_label
+        assert 0 <= result["score_total"] <= 100
+        if daily_log_return == 0:
+            assert result["score_trend"] == result["score_momentum"] == result["score_total"] == 50
+
+
+def test_small_moving_average_crossing_does_not_jump_the_score():
+    frame = pd.DataFrame({"price": [100.0] * 220}, index=pd.date_range("2026-01-01", periods=220))
+    frame.iloc[-1, 0] = 99.99
+    below = service.compute_metal_projection("AU", "Gold", "GLD", history=frame)
+    frame.iloc[-1, 0] = 100.01
+    above = service.compute_metal_projection("AU", "Gold", "GLD", history=frame)
+
+    assert below["technicals"]["rsi"] == 0
+    assert above["technicals"]["rsi"] == 100
+    assert 49.9 <= below["score_total"] <= above["score_total"] <= 50.1
+    assert above["classification"] == below["classification"] == "Neutral"
+
+
 def test_equal_scores_have_equal_ranks_and_no_arbitrary_loser(monkeypatch):
     frame = pd.DataFrame({"price": [100.0]*220}, index=pd.date_range("2026-01-01", periods=220))
     monkeypatch.setattr(service, "fetch_metal_price_history", lambda *args, **kwargs: frame)

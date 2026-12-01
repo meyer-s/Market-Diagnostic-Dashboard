@@ -121,74 +121,24 @@ def compute_metal_projection(metal: str, metal_name: str, etf_symbol: str, histo
     
     latest = df.iloc[-1]
     
-    # Calculate distance from moving averages (gap analysis)
-    sma_20_distance = ((current_price - latest['sma_20']) / latest['sma_20'] * 100) if pd.notna(latest['sma_20']) else 0
-    sma_50_distance = ((current_price - latest['sma_50']) / latest['sma_50'] * 100) if pd.notna(latest['sma_50']) else 0
-    sma_200_distance = ((current_price - latest['sma_200']) / latest['sma_200'] * 100) if pd.notna(latest['sma_200']) else 0
-    
-    # Technical scoring with exhaustion penalties
-    score_trend = 0
-    if pd.notna(latest['sma_20']) and pd.notna(latest['sma_50']):
-        # Base trend score
-        if current_price > latest['sma_20']:
-            # Penalty for being too extended above SMA20
-            if sma_20_distance > 10:
-                score_trend += 10  # Extended, potential exhaustion
-            elif sma_20_distance > 5:
-                score_trend += 20  # Moderately extended
-            else:
-                score_trend += 25  # Healthy uptrend
-        else:
-            score_trend += 5  # Below SMA20
-            
-        if current_price > latest['sma_50']:
-            if sma_50_distance > 15:
-                score_trend += 10  # Very extended
-            elif sma_50_distance > 8:
-                score_trend += 20
-            else:
-                score_trend += 25
-        else:
-            score_trend += 5
-            
-        if pd.notna(latest['sma_200']) and current_price > latest['sma_200']:
-            if sma_200_distance > 25:
-                score_trend += 10  # Extremely extended from long-term mean
-            elif sma_200_distance > 15:
-                score_trend += 20
-            else:
-                score_trend += 25
-        else:
-            score_trend += 5
-            
-        if latest['sma_20'] > latest['sma_50']:
-            score_trend += 25
-        else:
-            score_trend += 10  # Bearish alignment
-    
-    # RSI scoring with overbought/oversold considerations
-    score_momentum = 0
-    if pd.notna(latest['rsi']):
-        rsi = latest['rsi']
-        if 45 <= rsi <= 55:
-            score_momentum = 100  # Neutral - most room to run
-        elif 40 <= rsi < 45 or 55 < rsi <= 60:
-            score_momentum = 90  # Slight bias but still good
-        elif 35 <= rsi < 40 or 60 < rsi <= 65:
-            score_momentum = 75  # Getting extended
-        elif 30 <= rsi < 35 or 65 < rsi <= 70:
-            score_momentum = 50  # Oversold/overbought territory
-        elif rsi < 30:
-            score_momentum = 30  # Deeply oversold - risky
-        elif rsi > 70:
-            score_momentum = 25  # Overbought - exhaustion risk
-        elif 30 <= rsi < 40 or 60 < rsi <= 70:
-            score_momentum = 75
-        elif 20 <= rsi < 30 or 70 < rsi <= 80:
-            score_momentum = 50
-        else:
-            score_momentum = 25
-    
+    # Scale each input by the metal's typical move over that horizon.
+    # Use prior returns so a new bar cannot immediately inflate its own scale.
+    log_price = np.log(df["price"])
+    daily_volatility = log_price.diff().rolling(60).std().shift(1).clip(lower=0.005)
+    move_50 = daily_volatility * np.sqrt(50)
+    trend = (
+        0.4 * np.tanh((log_price - np.log(df["sma_50"])) / move_50)
+        + 0.4 * np.tanh((log_price - np.log(df["sma_200"])) / (daily_volatility * np.sqrt(200)))
+        + 0.2 * np.tanh(np.log(df["sma_20"] / df["sma_50"]) / move_50)
+    )
+    momentum = (
+        0.5 * np.tanh(log_price.diff(20) / (daily_volatility * np.sqrt(20)))
+        + 0.5 * np.tanh(log_price.diff(60) / (daily_volatility * np.sqrt(60)))
+    )
+    # A three-session mean limits the influence of a single, possibly partial bar.
+    score_trend = 50 + 50 * float(trend.rolling(3, min_periods=1).mean().iloc[-1])
+    score_momentum = 50 + 50 * float(momentum.rolling(3, min_periods=1).mean().iloc[-1])
+
     # Support/Resistance levels from recent price action
     recent_df = df.tail(90)
     support_levels = []
@@ -214,7 +164,7 @@ def compute_metal_projection(metal: str, metal_name: str, etf_symbol: str, histo
     stop_loss = current_price * 0.95    # 5% downside protection
     
     # Overall score
-    score_total = (score_trend * 0.6 + score_momentum * 0.4)
+    score_total = round(score_trend * 0.6 + score_momentum * 0.4, 1)
     
     # Classification
     if score_total >= 75:
@@ -234,9 +184,9 @@ def compute_metal_projection(metal: str, metal_name: str, etf_symbol: str, histo
         "etf_symbol": etf_symbol,
         "instrument": instrument,
         "current_price": current_price,
-        "score_total": round(score_total, 1),
-        "score_trend": score_trend,
-        "score_momentum": score_momentum,
+        "score_total": score_total,
+        "score_trend": round(score_trend, 1),
+        "score_momentum": round(score_momentum, 1),
         "classification": classification,
         "technicals": {
             "sma_20": float(latest['sma_20']) if pd.notna(latest['sma_20']) else None,
@@ -450,6 +400,6 @@ def compute_all_metal_projections() -> Dict[str, Any]:
         "as_of": max(projection_timestamps) if projection_timestamps else None,
         "generated_at": datetime.utcnow().isoformat(),
         "unavailable_metals": unavailable,
-        "model_version": "1.2",
+        "model_version": "2.0",
         "refresh_interval_seconds": 900,
     }

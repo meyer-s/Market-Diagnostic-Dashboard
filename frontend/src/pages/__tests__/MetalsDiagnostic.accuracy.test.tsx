@@ -27,7 +27,7 @@ describe("Metals diagnostic data and updates", () => {
     render(<PreciousMetalsDiagnostic />);
     expect(screen.getAllByText(/None of the 6 tracked metals has positive momentum/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/points to broader participation/)).toBeNull();
-    expect(screen.getByText(/60% moving-average trend and 40% RSI/)).toBeTruthy();
+    expect(screen.getByText(/60% moving-average trend and 40% directional momentum/)).toBeTruthy();
   });
   it("keeps existing observations visible during an automatic refresh", () => {
     useApiMock.mockImplementation((endpoint: string) => ({ data: endpoint.endsWith("/regime") ? fixture.regime : endpoint.endsWith("projections/latest") ? fixture.projections : null, loading: true, error: null, refetch: refresh }));

@@ -925,8 +925,9 @@ function MethodologyPanel() {
 
       <div className="divide-y divide-stealth-700">
         <Section id="scoring" title="Technical Scoring Algorithm">
-          <p>Total score = 60% moving-average trend score + 40% RSI score, rounded to one decimal place. It describes this model's setup, not an expected return or probability.</p>
-          <p>Trend points use price versus SMA20, SMA50 and SMA200, plus SMA20 versus SMA50. Large positive distances reduce the points awarded. Momentum uses Wilder RSI(14): 45–55 earns 100; 40–45 or 55–60 earns 90; 35–40 or 60–65 earns 75; 30–35 or 65–70 earns 50; below 30 earns 30; above 70 earns 25. Boundary 55 belongs to the 100-point band.</p>
+          <p>The 0–100 score blends 60% trend and 40% directional momentum. A reading of 50 is neutral.</p>
+          <p>Trend weights price versus its 50- and 200-session averages at 40% each and the 20- versus 50-session average at 20%. Momentum gives equal weight to 20- and 60-session returns. The card also shows Wilder RSI as context.</p>
+          <p>Each log price comparison is divided by the prior 60-session daily volatility (minimum 0.5%) times the square root of its horizon. The 20- versus 50-session average uses the 50-session scale. A smooth tanh curve gives extreme moves diminishing influence. Scores average up to three recent sessions, including any in-progress provider bar.</p>
           <p>Calculations require at least 200 distinct source-session prices within a 400-calendar-day lookback. Equal total scores receive equal ranks.</p>
         </Section>
         <Section id="support-resistance" title="Support & Resistance Detection">
@@ -2052,7 +2053,7 @@ function ProjectionsPanel({ projections }: { projections: MetalProjection[] }) {
       <h2 className="text-xl font-bold mb-4">
         Winners & Losers Right Now
       </h2>
-      <p className="text-xs text-stealth-400 mb-4">Competitive ranking based on trend strength, momentum, and exhaustion risk</p>
+      <p className="text-xs text-stealth-400 mb-4">Relative ranking by volatility-adjusted trend and momentum</p>
 
       <div className="mb-6 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(340px,0.8fr)]">
         <div className="rounded-2xl border border-stealth-700 bg-stealth-950/55 p-4">
@@ -2105,7 +2106,7 @@ function ProjectionsPanel({ projections }: { projections: MetalProjection[] }) {
       </div>
 
       <div className="mt-4 rounded-xl border border-blue-500/30 bg-blue-500/10 p-3 text-xs text-stealth-300">
-        <strong>How to read this:</strong> Scores blend 60% moving-average trend and 40% RSI positioning. Support/resistance levels are separate context. A high relative rank does not establish broad participation or forecast returns. Strong = {'≥'} 75 total score.
+        <strong>How to read this:</strong> Scores blend 60% moving-average trend and 40% directional momentum. A score of 50 is neutral, and 75 or higher is strong. Relative rank compares the tracked metals.
       </div>
     </div>
   );
