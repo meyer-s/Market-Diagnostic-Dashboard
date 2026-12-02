@@ -46,6 +46,7 @@ from app.models.option_decision_learning import (
 from app.models.stock_projection_snapshot import StockProjectionSnapshot
 from app.services.market_data.factory import get_market_data_provider
 from app.services.market_data.provider import MarketDataProvider
+from app.services.option_earnings_pricing import build_position_earnings_pricing
 from app.services.option_field_context import build_option_field_context
 from app.services.options_quotes import option_quote_from_row
 from app.services.option_strategy_engine import (
@@ -3638,6 +3639,18 @@ def get_decision_review_windows():
                 "windows_by_position": windows_by_position,
             }
         )
+
+
+@router.get("/positions/{position_id}/earnings-pricing")
+def get_position_earnings_pricing(position_id: int, include_pricing: bool = Query(False)):
+    with get_db_session() as db:
+        position = db.query(OptionPosition).filter(OptionPosition.id == position_id).first()
+        if position is None:
+            raise HTTPException(status_code=404, detail="Position not found")
+        symbol, expiration = position.symbol, position.expiration
+    return build_position_earnings_pricing(
+        symbol, expiration, get_market_data_provider(), include_pricing=include_pricing,
+    )
 
 
 @router.get("/positions/{position_id}/decision-reviews")

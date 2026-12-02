@@ -32,6 +32,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { apiFetch } from "../utils/apiUtils";
+import PositionEarningsPricing from "../features/secretOptions/PositionEarningsPricing";
 import { isPersonalEtfOption, readPersonalEtfPreference, savePersonalEtfPreference } from "../utils/personalEtfOptions";
 import { SCANNER_RECOMMENDATIONS_PAUSED, SCANNER_FUNDING_REASON } from "../utils/scannerTradeSafety";
 import { ScannerTradeSafetyNotice } from "../features/secretOptions/ScannerTradeSafetyNotice";
@@ -4567,6 +4568,10 @@ export default function SecretOptions() {
             </button>
           </div>
 
+          {!isPersonalEtfOption(position.symbol) && (
+            <PositionEarningsPricing key={position.expiration} positionId={position.id} />
+          )}
+
           {position.rolled_from_position_id ? (
             <div className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-md border border-violet-500/35 bg-violet-500/10 px-2 text-xs font-semibold text-violet-100">
               <Repeat2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -5931,6 +5936,10 @@ export default function SecretOptions() {
             )}
           </div>
         </div>
+
+        {selected && !isPersonalEtfOption(selected.position.symbol) && (
+          <PositionEarningsPricing key={selected.position.id + ":" + selected.position.expiration} positionId={selected.position.id} />
+        )}
 
         {selected?.position.strategy_type && selected.position.strategy_type !== "single_leg" ? (
           <section aria-labelledby="tracked-structure-heading" className="mb-2 border-y border-stealth-700 py-3">
