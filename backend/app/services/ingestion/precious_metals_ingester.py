@@ -34,6 +34,8 @@ from app.services.metal_futures_curve import (
     get_metal_futures_curve,
 )
 
+from app.services.metal_market_sources import SPDR_GLD_ARCHIVE_URL
+
 logger = logging.getLogger(__name__)
 
 METAL_SYMBOLS = {
@@ -45,10 +47,6 @@ METAL_SYMBOLS = {
     "AL": {"yahoo": "ALI=F", "etf": "ALI=F"},
 }
 
-SPDR_GLD_ARCHIVE_URL = (
-    "https://api.spdrgoldshares.com/api/v1/historical-archive"
-    "?exchange=NYSE&lang=en&product=gld"
-)
 WGC_CB_SNAPSHOT_URL = "https://fsapi.gold.org/api/cbd/v11/charts/getPage"
 WGC_CB_SOURCE = "WGC_GOLDHUB_IMF_IFS"
 

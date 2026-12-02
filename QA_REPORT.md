@@ -15,3 +15,13 @@ Replayed 2,818 session-to-session changes across the six metals using the dashbo
 The replay measures score sensitivity. The score describes price structure and momentum, and its relative rank compares the tracked metals.
 
 Verified with 29 backend metals tests, four dashboard component tests, and the production frontend build and bundle budget.
+
+## Metals macro, ETF activity and price structure
+
+December 2, 2026. The Overview adds source-dated context beside technical rankings. Real yields (FRED DFII10) and the broad dollar (DTWEXBGS) show changes over 20 source observations. Growth context is the Chicago Fed's three-month National Activity Index (CFNAIMA3). GLD positioning shows the 20-session change in reported ounces and estimated share count, cross-checked against NAV-implied share counts. A discrepancy above 0.25 percentage points suppresses the estimate.
+
+Sensitivity uses log metal returns against changes in real yields and log dollar prices over 126 matched observations, with fitted slopes, R² and the last matched date. It describes historical association. Price structure uses completed daily bars through the preceding New York date, comparing 20-session to 60-session volatility. Compression begins at 0.75× or below. The prior 20 closes define the range. The gold watch tracks cooler U.S. activity, falling real yields and a weaker dollar. Alignment also requires estimated GLD share growth above 0.1% and a close above that range.
+
+The context endpoint uses its own cache and source freshness gates. The ±5-point gold pilot slightly reduced rank correlation with subsequent 20-session returns (0.324 to 0.319 across 452 overlapping observations). The context reads as evidence accompanying the technical score.
+
+Validation covered 41 backend tests, five dashboard component tests, the frontend build and a source replay using the official FRED CSVs, SPDR archive and all six dashboard price histories.

@@ -6,11 +6,12 @@ const { useApiMock } = vi.hoisted(() => ({ useApiMock: vi.fn() }));
 vi.mock("../../hooks/useApi", () => ({ useApi: useApiMock }));
 vi.mock("../../components/widgets/OptionsStructureMap", () => ({ OptionsStructureMap: () => <div>Structure chart</div> }));
 const refresh = vi.fn();
+const refreshContext = vi.fn();
 let foreground = true;
 beforeEach(() => {
-  vi.useFakeTimers(); foreground = true; refresh.mockClear();
+  vi.useFakeTimers(); foreground = true; refresh.mockClear(); refreshContext.mockClear();
   vi.spyOn(document, "hasFocus").mockImplementation(() => foreground);
-  useApiMock.mockImplementation((endpoint: string) => ({ data: endpoint.endsWith("/regime") ? fixture.regime : endpoint.endsWith("projections/latest") ? fixture.projections : null, loading: false, error: null, refetch: refresh }));
+  useApiMock.mockImplementation((endpoint: string) => ({ data: endpoint.endsWith("/regime") ? fixture.regime : endpoint.endsWith("projections/latest") ? fixture.projections : null, loading: false, error: null, refetch: endpoint.endsWith("projections/context") ? refreshContext : refresh }));
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("Metals diagnostic data and updates", () => {
@@ -22,7 +23,46 @@ describe("Metals diagnostic data and updates", () => {
     expect(refresh).toHaveBeenCalledTimes(5);
     act(() => { vi.advanceTimersByTime(1); });
     expect(refresh).toHaveBeenCalledTimes(10);
+    expect(refreshContext).toHaveBeenCalledTimes(1);
   });
+  it("shows macro dates, ETF positioning and metal-specific sensitivity beside the scores", () => {
+    const baseline = useApiMock.getMockImplementation()!;
+    const fresh = { status: "fresh", as_of: "2026-12-01" };
+    useApiMock.mockImplementation((endpoint: string) => {
+      if (!endpoint.endsWith("projections/context")) return baseline(endpoint);
+      return {
+        loading: false, error: null, refetch: refreshContext,
+        data: {
+          status: "ready",
+          macro: {
+            growth: { ...fresh, as_of: "2026-10-01", value: -0.05, previous: 0.01 },
+            real_yields: { ...fresh, value: 2.78, change_20: 14 },
+            dollar: { ...fresh, value: null, change_20: null, status: "stale", as_of: "2026-11-10" },
+          },
+          gld: { ...fresh, holdings_change_20_pct: -0.86, estimated_shares_change_20_pct: -0.82 },
+          metals: {
+            AU: {
+              price_structure: { ...fresh, volatility_ratio: 0.7, volatility_state: "compressing", range_break: "inside" },
+              sensitivity: { as_of: "2026-11-27", real_yield_beta_pct_per_100bp: -6, dollar_beta_pct_per_1pct: -1.4, r_squared: 0.27 },
+            },
+          },
+          gold_watch: "awaiting_evidence",
+        },
+      };
+    });
+    render(<PreciousMetalsDiagnostic />);
+    const region = within(screen.getByRole("region", { name: "Macro, ETF activity & price structure" }));
+    expect(region.getByText("Awaiting fresh evidence")).toBeTruthy();
+    expect(region.getByText(/Oct 2026/)).toBeTruthy();
+    expect(region.getByText(/Nov 10.*stale/)).toBeTruthy();
+    expect(region.getByText("-0.82%")).toBeTruthy();
+    expect(region.getByText(/Ounces held -0.86%/)).toBeTruthy();
+    fireEvent.click(region.getByText("Rate sensitivity and consolidation by metal"));
+    const gold = within(region.getByRole("row", { name: /^Gold/ }));
+    expect(gold.getByText("-6.0%")).toBeTruthy();
+    expect(gold.getByText("Compressing · 0.70×")).toBeTruthy();
+  });
+
   it("describes broad weakness when no metal has positive momentum", () => {
     render(<PreciousMetalsDiagnostic />);
     expect(screen.getAllByText(/None of the 6 tracked metals has positive momentum/).length).toBeGreaterThan(0);

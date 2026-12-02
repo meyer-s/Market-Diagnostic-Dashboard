@@ -6,6 +6,7 @@ import { CHART_NEUTRAL } from "../utils/chartUtils";
 import { getFamilyColor, getMetricColor } from "../theme/metricColors";
 import { OptionsStructureMap } from "../components/widgets/OptionsStructureMap";
 import GlobalPriceDispersion from "../components/metals/GlobalPriceDispersion";
+import MetalScoreContext from "../components/metals/MetalScoreContext";
 
 interface RegimeStatus {
   gold_bias: "MONETARY_HEDGE" | "NEUTRAL" | "FINANCIAL_ASSET" | null;
@@ -2084,6 +2085,8 @@ function ProjectionsPanel({ projections }: { projections: MetalProjection[] }) {
           </div>
         </div>
       </div>
+
+      <MetalScoreContext metals={rankedProjections} />
 
       {/* Detailed Projections - Precious Metals */}
       <div className="mb-8">

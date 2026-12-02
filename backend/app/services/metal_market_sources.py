@@ -38,6 +38,11 @@ _CACHE_LOCK = RLock()
 _SOURCE_CACHE: dict[str, dict[str, Any]] = {}
 _HISTORY_CACHE: dict[str, dict[str, Any]] = {}
 
+SPDR_GLD_ARCHIVE_URL = (
+    "https://api.spdrgoldshares.com/api/v1/historical-archive"
+    "?exchange=NYSE&lang=en&product=gld"
+)
+
 PROVIDER_NAMES = {
     "shfe": "Shanghai Futures Exchange",
     "sge": "Shanghai Gold Exchange",
