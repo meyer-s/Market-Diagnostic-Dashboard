@@ -25,3 +25,9 @@ Sensitivity uses log metal returns against changes in real yields and log dollar
 The context endpoint uses its own cache and source freshness gates. The ±5-point gold pilot slightly reduced rank correlation with subsequent 20-session returns (0.324 to 0.319 across 452 overlapping observations). The context reads as evidence accompanying the technical score.
 
 Validation covered 41 backend tests, five dashboard component tests, the frontend build and a source replay using the official FRED CSVs, SPDR archive and all six dashboard price histories.
+
+## Crypto summary cards
+
+December 2, 2026. The Crypto Regime Snapshot and Leadership Snapshot now use the Metals page's card hierarchy, border shape and compact typography. Basket regime sits with market cap, BTC dominance, daily breadth and 24-hour market cap change. The leadership cards show rank, price, technical score, classification and bar date. Unavailable dominance and breadth use plain placeholders.
+
+Eight component tests and the frontend build passed. Chrome preview checks at 1,360 and 390 pixels confirmed the two card groups, with no horizontal page overflow or serious accessibility findings in the checked sections.

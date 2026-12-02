@@ -1,4 +1,4 @@
-import {act, cleanup, render, screen} from "@testing-library/react";
+import {act, cleanup, render, screen, within} from "@testing-library/react";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import CryptoDiagnostic from "../CryptoDiagnostic";
 const {api} = vi.hoisted(() => ({api: vi.fn()}));
@@ -33,6 +33,13 @@ describe("Crypto evidence and refresh", () => {
     render(<CryptoDiagnostic />);
     expect(screen.getByText("Stale / unavailable")).toBeTruthy();
     expect(screen.queryByText("Basket weakness")).toBeNull();
+  });
+  it("shows unavailable summary values with no numeric units or denominators", () => {
+    Object.assign(market.summary as object, {btc_dominance: null, advancing_assets_24h: null});
+    render(<CryptoDiagnostic />);
+    const summary = within(screen.getByRole("region", { name: "Crypto Regime Snapshot" }));
+    expect(summary.getAllByText("n/a")).toHaveLength(2);
+    expect(summary.getByText("Partial coverage")).toBeTruthy();
   });
   it("retains observations while checking and continues slower checks in the background", () => {
     api.mockImplementation((endpoint: string) => ({data: endpoint.startsWith("/crypto/market-overview") ? market : null, loading: true, error: null, refetch: refresh}));

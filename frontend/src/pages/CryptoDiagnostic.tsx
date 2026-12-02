@@ -522,6 +522,20 @@ export default function CryptoDiagnostic({
     );
   }
 
+  const { summary } = marketData;
+  const advancing = summary.advancing_assets_24h;
+  const breadthCoverage = summary.change_24h_available_assets ?? summary.monitored_assets;
+  const breadthColor = advancing === null ? "text-stealth-300"
+    : advancing === 0 ? "text-red-300"
+    : advancing >= 3 ? "text-emerald-300"
+    : "text-amber-300";
+  const snapshotMetrics = [
+    { label: "Total market cap", value: formatCurrency(summary.total_market_cap, true), color: "text-blue-300" },
+    { label: "BTC dominance", value: formatPercent(summary.btc_dominance).replace(/^\+/, ""), color: "text-amber-300" },
+    { label: "Daily breadth", value: advancing === null ? "n/a" : `${advancing}/${breadthCoverage} advancing`, color: breadthColor },
+    { label: "Market cap change · 24h", value: formatPercent(summary.market_cap_change_24h), color: getPercentColor(summary.market_cap_change_24h) },
+  ];
+
   return (
     <div className={embedded ? "text-stealth-200" : "page-shell text-stealth-200"}>
       {!embedded && (
@@ -551,40 +565,23 @@ export default function CryptoDiagnostic({
         <p className="mt-1">Market-cap and dominance snapshot {formatTimestamp(marketData.summary.observed_at)} · {marketData.summary.data_quality?.status ?? "quality unverified"}.</p>
         {diagnosticContext ? <p className="mt-1">Model session {(diagnosticContext.signal_as_of ?? diagnosticContext.as_of)?.slice(0, 10) ?? "unavailable"} · {diagnosticContext.data_quality?.status ?? "quality unverified"}{diagnosticContext.model_dates_aligned === false ? " · model dates differ" : ""}.</p> : null}
       </details>
-      <section id="crypto-now" className="section-anchor mb-6 primary-card p-4 md:p-6" aria-labelledby="crypto-now-heading">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="page-kicker">Now</p>
-            <h2 id="crypto-now-heading" className="mt-1 text-lg font-bold text-white md:text-xl">Crypto Regime Snapshot</h2>
-            <p className="text-sm text-stealth-400 max-w-3xl">{regime.detail}</p>
-          </div>
-          <div className="rounded-full border border-blue-500/40 bg-blue-500/10 px-4 py-2 text-sm font-semibold text-blue-200">
-            {regime.label}
-          </div>
-        </div>
+      <section id="crypto-now" className="section-anchor mb-6 surface-card-strong p-4 md:p-5" aria-labelledby="crypto-now-heading">
+        <h2 id="crypto-now-heading" className="mb-4 text-lg font-bold text-white md:text-xl">Crypto Regime Snapshot</h2>
 
-        <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
-          <div className="secondary-card p-4">
-            <div className="text-xs text-stealth-400 mb-1">Total Crypto Market Cap</div>
-            <div className="text-lg font-bold text-blue-300">{formatCurrency(marketData.summary.total_market_cap, true)}</div>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 lg:grid-cols-5">
+          <div className="col-span-2 min-w-0 rounded-lg border border-blue-500/35 bg-blue-900/30 p-3 md:col-span-1 md:p-4">
+            <dt className="mb-1 text-xs font-semibold text-stealth-300 md:text-sm">Basket regime</dt>
+            <dd className="text-sm font-bold text-blue-200 md:text-base">{regime.label}</dd>
           </div>
-          <div className="secondary-card p-4">
-            <div className="text-xs text-stealth-400 mb-1">BTC Dominance</div>
-            <div className="text-lg font-bold text-amber-300">{marketData.summary.btc_dominance?.toFixed(2) ?? "n/a"}%</div>
-          </div>
-          <div className="secondary-card p-4">
-            <div className="text-xs text-stealth-400 mb-1">Daily Breadth</div>
-            <div className={`text-lg font-bold ${marketData.summary.advancing_assets_24h === null ? "text-stealth-300" : marketData.summary.advancing_assets_24h === 0 ? "text-red-300" : marketData.summary.advancing_assets_24h >= 3 ? "text-emerald-300" : "text-amber-300"}`}>
-              {marketData.summary.advancing_assets_24h ?? "n/a"}/{marketData.summary.change_24h_available_assets ?? marketData.summary.monitored_assets} advancing
+          {snapshotMetrics.map(({ label, value, color }) => (
+            <div key={label} className="min-w-0 rounded-lg border border-stealth-700 bg-stealth-950/55 p-3 md:p-4">
+              <dt className="mb-1 text-xs font-semibold text-stealth-300 md:text-sm">{label}</dt>
+              <dd className={`text-sm font-bold tabular-nums md:text-base ${color}`}>{value}</dd>
             </div>
-          </div>
-          <div className="secondary-card p-4">
-            <div className="text-xs text-stealth-400 mb-1">Market Cap Change (24H / daily)</div>
-            <div className={`text-lg font-bold ${getPercentColor(marketData.summary.market_cap_change_24h)}`}>
-              {formatPercent(marketData.summary.market_cap_change_24h)}
-            </div>
-          </div>
-        </div>
+          ))}
+        </dl>
+
+        <p className="mt-4 text-xs leading-relaxed text-stealth-300">{regime.detail}</p>
       </section>
 
       <div id="crypto-views" className="section-anchor control-strip mb-6" role="tablist" aria-label="Crypto diagnostic view">
@@ -628,26 +625,28 @@ export default function CryptoDiagnostic({
         <div id="crypto-overview-panel" role="tabpanel" aria-labelledby="crypto-overview-tab" tabIndex={0}>
           <div id="crypto-leaders" className="section-anchor mb-6 rounded-lg border border-stealth-700 bg-stealth-800 p-4 md:p-6">
             <div className="mb-4">
-              <p className="page-kicker">Drivers</p>
-              <h2 className="mt-1 text-lg font-semibold text-stealth-100">Winners & Losers Right Now</h2>
-              <p className="text-xs text-stealth-400">
-                Relative technical scores within this basket. A winner can still have a weak absolute setup.
-              </p>
+              <h2 className="text-xl font-bold text-white">Winners &amp; Losers Right Now</h2>
+              <p className="mt-1 text-xs text-stealth-300">Relative ranks and absolute technical classifications</p>
             </div>
 
-            <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-              {cryptoProjections.map((asset) => (
-                <div key={asset.symbol} className={`rounded-lg border p-3 ${getRelativeClassColor(asset.relativeClassification)}`}>
-                  <div className="mb-1 text-xs font-semibold">
-                    #{asset.rank} <span style={{ color: getAssetTextColor(asset.symbol) }}>{asset.name}</span>
-                  </div>
-                  <div className="text-lg font-bold text-stealth-100">{formatCurrency(asset.current_price)}</div>
-                  <div className="text-xs text-stealth-300">Daily bar · {asset.analysis_as_of}</div>
-                  <div className="mt-1 text-xs">Score: {asset.score_total.toFixed(1)}/100</div>
-                  <div className={`mt-1 text-xs font-semibold ${getClassificationColor(asset.classification)}`}>{asset.classification}</div>
+            {cryptoProjections.length > 0 && (
+              <div className="mb-5 rounded-2xl border border-stealth-700 bg-stealth-950/55 p-3 md:p-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-stealth-300">Leadership snapshot</h3>
+                <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+                  {cryptoProjections.map((asset) => (
+                    <div key={asset.symbol} className={`min-w-0 rounded-xl border px-3 py-2 ${getRelativeClassColor(asset.relativeClassification)}`}>
+                      <div className="text-xs font-semibold">
+                        #{asset.rank} <span style={{ color: getAssetTextColor(asset.symbol) }}>{asset.name}</span>
+                      </div>
+                      <div className="mt-1 text-sm font-bold tabular-nums text-stealth-100">{formatCurrency(asset.current_price)}</div>
+                      <div className="mt-1 text-xs text-stealth-300">Score {asset.score_total.toFixed(1)}/100</div>
+                      <div className={`mt-1 text-xs font-semibold ${getClassificationColor(asset.classification)}`}>{asset.classification}</div>
+                      <div className="mt-1 text-xs text-stealth-300">Daily bar · {asset.analysis_as_of}</div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </div>
+            )}
 
             {cryptoProjections.length < marketData.assets.length ? <p role="status" className="mb-4 text-sm text-amber-300">{cryptoProjections.length}/{marketData.assets.length} assets have 200 consecutive valid UTC daily bars ending within three days, required for a current technical score.</p> : null}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
