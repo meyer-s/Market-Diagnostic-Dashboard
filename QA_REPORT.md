@@ -31,3 +31,9 @@ Validation covered 41 backend tests, five dashboard component tests, the fronten
 December 2, 2026. The Crypto Regime Snapshot and Leadership Snapshot now use the Metals page's card hierarchy, border shape and compact typography. Basket regime sits with market cap, BTC dominance, daily breadth and 24-hour market cap change. The leadership cards show rank, price, technical score, classification and bar date. Unavailable dominance and breadth use plain placeholders.
 
 Eight component tests and the frontend build passed. Chrome preview checks at 1,360 and 390 pixels confirmed the two card groups, with no horizontal page overflow or serious accessibility findings in the checked sections.
+
+## TradingView Market Chart
+
+December 7, 2026. Views now includes `/market-chart`, with five-minute charts for SPY, QQQ, and IWM. The embedded chart showed Cboe One data. The chart requests extended hours where available, and each ETF has a direct TradingView link.
+
+Chrome checks at 1,360 and 390 pixels confirmed populated charts, symbol switching, no horizontal page overflow, and an available direct link when the widget host was blocked. The same-origin wrapper permits only the Advanced Chart frame from TradingView. The site's general content security policy retains its existing frame and script rules. The build, bundle budget and 18 navigation and component tests passed.

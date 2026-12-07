@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TradingView chart</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body { background: #131722; color: #d1d4dc; font: 14px system-ui, sans-serif; }
+      .tradingview-widget-container { height: 100%; }
+      .tradingview-widget-container__widget { height: calc(100% - 32px); }
+      iframe { display: block; width: 100%; height: 100%; border: 0; }
+      .tradingview-widget-copyright { line-height: 32px; text-align: center; }
+      .tradingview-widget-copyright a { color: #a8c0ff; }
+    </style>
+    <script defer src="/_widgets/tradingview.js"></script>
+  </head>
+  <body>
+    <div class="tradingview-widget-container">
+      <div class="tradingview-widget-container__widget"></div>
+      <div class="tradingview-widget-copyright">
+        <a id="chart-attribution" href="https://www.tradingview.com/symbols/AMEX-SPY/"
+          rel="noopener noreferrer nofollow" target="_blank">SPY chart</a> by TradingView
+      </div>
+    </div>
+  </body>
+</html>

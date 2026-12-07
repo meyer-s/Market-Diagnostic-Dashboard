@@ -10,6 +10,7 @@ const Indicators = lazy(() => import("../pages/Indicators"));
 const IndicatorDetail = lazy(() => import("../pages/IndicatorDetail"));
 const MarketNews = lazy(() => import("../pages/MarketNews"));
 const MarketMap = lazy(() => import("../pages/MarketMap"));
+const MarketChart = lazy(() => import("../pages/MarketChart"));
 const SectorProjections = lazy(() => import("../pages/SectorProjections"));
 const StockAnalysis = lazy(() => import("../pages/StockAnalysis"));
 const InstitutionalFlow = lazy(() => import("../pages/InstitutionalFlow"));
@@ -121,6 +122,7 @@ export const routeRegistry: AppRouteDefinition[] = [
   { path: "/bond_health_stability", analyticsName: "Bond Health Stability", element: <BondHealthStabilityPage /> },
   { path: "/why-this-exists", analyticsName: "Vision", element: <Navigate to="/vision" replace /> },
   { path: "/market-map", label: "Market Map", analyticsName: "Market Map", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/market-map", element: <MarketMap /> },
+  { path: "/market-chart", label: "Market Chart", analyticsName: "Market Chart", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/market-chart", element: <MarketChart /> },
   { path: "/sector-projections", label: "Sector Projections", analyticsName: "Sector Projections", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/sector-projections", element: <SectorProjections /> },
   { path: "/stock-analysis/:symbol", analyticsName: "Stock Analysis", element: <StockAnalysis /> },
   { path: "/stock-analysis", label: "Stock Analysis", analyticsName: "Stock Analysis", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/stock-analysis", element: <StockAnalysis /> },
