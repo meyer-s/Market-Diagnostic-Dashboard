@@ -47,6 +47,7 @@ export default function MarketChart() {
         </div>
 
         <iframe
+          key={symbol}
           className="block h-[clamp(24rem,65svh,42rem)] w-full rounded-lg"
           src={`/_widgets/tradingview.html?${chartQuery}`}
           title={`${ticker} ${overnight ? "overnight" : "intraday"} chart from TradingView`}
