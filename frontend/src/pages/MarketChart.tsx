@@ -8,9 +8,19 @@ const markets = [
   { value: "AMEX:IWM", label: "IWM" },
 ];
 
+type Session = "day" | "overnight";
+
+const sessions: Array<{ value: Session; label: string }> = [
+  { value: "day", label: "Day + extended" },
+  { value: "overnight", label: "Overnight" },
+];
+
 export default function MarketChart() {
-  const [symbol, setSymbol] = useState(markets[0].value);
-  const ticker = symbol.split(":")[1];
+  const [market, setMarket] = useState(markets[0].value);
+  const [session, setSession] = useState<Session>("day");
+  const ticker = market.split(":")[1];
+  const overnight = session === "overnight";
+  const symbol = overnight ? `BOATS:${ticker}` : market;
   const chartQuery = new URLSearchParams({ symbol });
 
   return (
@@ -22,7 +32,10 @@ export default function MarketChart() {
 
       <section className="surface-card space-y-3 p-3 sm:p-4" aria-label="ETF chart">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <SegmentedControl label="ETF" value={symbol} options={markets} onChange={setSymbol} />
+          <div className="flex flex-wrap gap-2">
+            <SegmentedControl label="ETF" value={market} options={markets} onChange={setMarket} />
+            <SegmentedControl label="Market session" value={session} options={sessions} onChange={setSession} />
+          </div>
           <a
             className="field-button field-button-secondary"
             href={`https://www.tradingview.com/symbols/${symbol.replace(":", "-")}/`}
@@ -36,12 +49,14 @@ export default function MarketChart() {
         <iframe
           className="block h-[clamp(24rem,65svh,42rem)] w-full rounded-lg"
           src={`/_widgets/tradingview.html?${chartQuery}`}
-          title={`${ticker} intraday chart from TradingView`}
+          title={`${ticker} ${overnight ? "overnight" : "intraday"} chart from TradingView`}
           referrerPolicy="no-referrer"
         />
 
         <p className="text-sm text-stealth-400">
-          TradingView supplies delayed U.S. equity data. Extended-hours coverage depends on the symbol.
+          {overnight
+            ? "Indicative overnight prices from Blue Ocean ATS via TradingView."
+            : "Delayed Cboe One data via TradingView. Extended-hours coverage depends on the symbol."}
         </p>
       </section>
     </div>

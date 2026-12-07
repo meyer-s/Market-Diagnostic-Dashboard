@@ -34,6 +34,6 @@ Eight component tests and the frontend build passed. Chrome preview checks at 1,
 
 ## TradingView Market Chart
 
-December 7, 2026. Views now includes `/market-chart`, with five-minute charts for SPY, QQQ, and IWM. The embedded chart showed Cboe One data. The chart requests extended hours where available, and each ETF has a direct TradingView link.
+December 7, 2026. Views now includes `/market-chart`, with five-minute charts for SPY, QQQ, and IWM. Day + extended uses delayed Cboe One data. Overnight uses the separate Blue Ocean ATS indicative symbols. Each selection has a direct TradingView link to its source symbol.
 
 Chrome checks at 1,360 and 390 pixels confirmed populated charts, symbol switching, no horizontal page overflow, and an available direct link when the widget host was blocked. The same-origin wrapper permits only the Advanced Chart frame from TradingView. The site's general content security policy retains its existing frame and script rules. The build, bundle budget and 18 navigation and component tests passed.
