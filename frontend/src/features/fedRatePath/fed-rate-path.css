@@ -1,0 +1,224 @@
+.fed-path {
+  --fed-accent: #77dccb;
+}
+
+.fed-path-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem 1rem;
+}
+
+.fed-path-controls > a {
+  margin-block: auto .55rem;
+}
+
+.fed-path-control {
+  display: grid;
+  gap: .35rem;
+  color: var(--field-text-muted);
+  font-size: .8125rem;
+}
+
+.fed-path-control select {
+  min-height: 2.75rem;
+  padding: .5rem .75rem;
+  border: 1px solid var(--field-border);
+  border-radius: .45rem;
+  background: var(--field-surface-raised);
+  color: var(--field-text);
+  font: inherit;
+}
+
+.fed-path-upload {
+  position: relative;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.fed-path-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.fed-path-upload:focus-within {
+  outline: 2px solid var(--fed-accent);
+  outline-offset: 3px;
+}
+
+.fed-path a {
+  color: var(--fed-accent);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.fed-path-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem .8rem;
+  padding: .75rem 1rem;
+  border-left: 3px solid var(--fed-accent);
+  background: var(--field-surface);
+  color: var(--field-text-muted);
+  font-size: .875rem;
+}
+
+.fed-path-notice strong {
+  color: var(--field-text);
+  overflow-wrap: anywhere;
+}
+
+.fed-path-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  border: 1px solid var(--field-border);
+  border-radius: .65rem;
+  background: var(--field-surface);
+}
+
+.fed-path-stat {
+  padding: .9rem 1rem;
+}
+
+.fed-path-stat + .fed-path-stat {
+  border-left: 1px solid var(--field-border);
+}
+
+.fed-path-stat dt,
+.fed-path-stat dd span,
+.fed-path-outcomes p,
+.fed-path-method {
+  color: var(--field-text-muted);
+  font-size: .875rem;
+}
+
+.fed-path-stat dd strong {
+  display: block;
+  margin-block: .25rem;
+  color: var(--field-text);
+  font-size: clamp(1.3rem, 2.4vw, 2rem);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.fed-path-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.15fr) minmax(17.5rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.fed-path-plot {
+  height: clamp(15rem, 27vw, 21rem);
+}
+
+.fed-path-outcomes {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--field-border);
+  border-radius: .65rem;
+  background: var(--field-surface);
+}
+
+.fed-path-outcomes h2 {
+  margin: 0 0 .85rem;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.fed-path-outcomes p,
+.fed-path-method p {
+  margin: .8rem 0;
+}
+
+.fed-path-probabilities {
+  display: grid;
+  gap: .7rem;
+  margin: .9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fed-path-probabilities li {
+  display: grid;
+  grid-template-columns: 6.8rem minmax(2rem, 1fr) 3.6rem;
+  align-items: center;
+  gap: .45rem;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.fed-path-probabilities strong {
+  text-align: right;
+}
+
+.fed-path-probabilities meter {
+  width: 100%;
+  height: .7rem;
+  appearance: none;
+}
+
+.fed-path-probabilities meter::-webkit-meter-bar {
+  background: var(--field-surface-raised);
+  border: 0;
+}
+
+.fed-path-probabilities meter::-webkit-meter-optimum-value {
+  background: var(--fed-accent);
+}
+
+.fed-path-probabilities meter::-moz-meter-bar {
+  background: var(--fed-accent);
+}
+
+.fed-path-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.fed-path-table :is(th, td) {
+  padding: .55rem .7rem;
+  border-bottom: 1px solid var(--field-border);
+  white-space: nowrap;
+  text-align: right;
+}
+
+.fed-path-table :is(th, td):first-child {
+  text-align: left;
+}
+
+.fed-path-method li {
+  margin-block: .35rem;
+}
+
+.fed-path-outcomes pre {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 55rem) {
+  .fed-path-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 44rem) {
+  .fed-path-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fed-path-stat:nth-child(3) {
+    border-left: 0;
+  }
+
+  .fed-path-stat:nth-child(n + 3) {
+    border-top: 1px solid var(--field-border);
+  }
+}

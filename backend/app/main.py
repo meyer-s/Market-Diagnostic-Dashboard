@@ -31,6 +31,7 @@ from app.api.real_estate import router as real_estate_router
 from app.api.market_weather import router as market_weather_router
 from app.api.bls import router as bls_router
 from app.api.dollar_participation import router as dollar_participation_router
+from app.api.fed_rate_path import router as fed_rate_path_router
 from app.api.portfolio_stress import router as portfolio_stress_router
 from app.utils.logging_config import configure_safe_dependency_logging
 
@@ -168,6 +169,7 @@ app.include_router(bls_router, tags=["BLS"])
 
 # Matched UUP/UDN activity compared with DXY price movement
 app.include_router(dollar_participation_router, tags=["DollarParticipation"])
+app.include_router(fed_rate_path_router, tags=["FedRatePath"])
 app.include_router(portfolio_stress_router, tags=["PortfolioStress"])
 
 # Metal Projections

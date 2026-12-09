@@ -27,6 +27,7 @@ const EnergyIndex = lazy(() => import("../pages/EnergyIndex"));
 const RealEstateDiagnostic = lazy(() => import("../pages/RealEstateDiagnostic"));
 const BlsReleaseLens = lazy(() => import("../features/bls/BlsReleaseLens"));
 const DollarParticipation = lazy(() => import("../pages/DollarParticipation"));
+const FedRatePath = lazy(() => import("../features/fedRatePath/FedRatePath"));
 const PortfolioStressLab = lazy(() => import("../pages/PortfolioStressLab"));
 function LegacyDayShapesRedirect() {
   const params = new URLSearchParams(useLocation().search);
@@ -128,6 +129,7 @@ export const routeRegistry: AppRouteDefinition[] = [
   { path: "/stock-analysis", label: "Stock Analysis", analyticsName: "Stock Analysis", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/stock-analysis", element: <StockAnalysis /> },
   { path: "/institutional-flow", label: "Volume & Price Pressure", analyticsName: "Volume & Price Pressure", navGroup: "tools", toolGroup: "market-views", visible: true, activeMatch: "/institutional-flow", element: <InstitutionalFlow /> },
   { path: "/dollar-participation", label: "Dollar Participation", analyticsName: "Dollar Participation", navGroup: "tools", toolGroup: "research", visible: true, activeMatch: "/dollar-participation", element: <DollarParticipation /> },
+  { path: "/research/fed-rate-path", label: "Fed Rate Path", analyticsName: "Fed Rate Path", navGroup: "tools", toolGroup: "research", visible: true, activeMatch: "/research/fed-rate-path", element: <FedRatePath /> },
   { path: "/s/:shareId", analyticsName: "Portfolio Stress Lab", element: <PortfolioStressLab /> },
   { path: "/research/portfolio-stress-lab", label: "Portfolio Stress Lab", analyticsName: "Portfolio Stress Lab", navGroup: "tools", toolGroup: "research", visible: true, activeMatch: "/research/portfolio-stress-lab", element: <PortfolioStressLab /> },
   { path: "/market-weather", label: "Market Field Language", analyticsName: "Market Field Language", navGroup: "tools", toolGroup: "research", visible: true, activeMatch: "/market-weather", element: <MarketWeatherRadar /> },

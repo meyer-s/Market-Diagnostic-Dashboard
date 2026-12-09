@@ -221,6 +221,19 @@ async def scheduled_bls_lens_refresh_job():
         logger.error("BLS Lens refresh failed: %s", exc, exc_info=True)
 
 
+async def scheduled_fed_rate_path_refresh_job():
+    from app.services.fed_rate_path import refresh_market_prices
+
+    try:
+        with scheduler_job_lock("fed_rate_path_refresh") as acquired:
+            if acquired:
+                count = await refresh_market_prices()
+                logger.info("Fed Rate Path refresh loaded %d price observations", count)
+    except Exception as exc:
+        # Do not leak a provider URL that may include an access token.
+        logger.error("Fed Rate Path refresh failed (%s)", type(exc).__name__)
+
+
 def scheduled_market_diagnostic_publish_job():
     """Scheduled runner for Market Diagnostic updates."""
     try:
@@ -476,6 +489,18 @@ def start_scheduler():
             id="option_decision_learning",
             name="Option Decision Outcome Learning",
             replace_existing=True,
+        )
+
+    if os.getenv("FED_RATE_PATH_MARKET_CSV_URL", "").strip() and scheduler.get_job("fed_rate_path_refresh") is None:
+        scheduler.add_job(
+            scheduled_fed_rate_path_refresh_job,
+            CronTrigger(day_of_week="mon-fri", hour=17, minute=30, timezone="America/Chicago"),
+            id="fed_rate_path_refresh",
+            name="Fed Rate Path daily market snapshot",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=3600,
         )
 
     if scheduler.get_job("bls_lens_refresh") is None:
