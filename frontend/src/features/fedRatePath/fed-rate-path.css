@@ -130,6 +130,18 @@
   font-weight: 650;
 }
 
+.fed-path-decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 1.5rem;
+}
+
+.fed-path-decision p strong {
+  color: var(--field-text);
+}
+
 .fed-path-outcomes p,
 .fed-path-method p {
   margin: .8rem 0;

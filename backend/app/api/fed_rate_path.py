@@ -1,10 +1,17 @@
+import asyncio
+
 from fastapi import APIRouter
 
-from app.services.fed_rate_path import get_market_prices, get_reference
+from app.services.fed_rate_path import get_latest_decision, get_market_prices, get_reference, market_clock
 
 router = APIRouter(prefix="/fed-rate-path")
 
 
 @router.get("")
 async def fed_rate_path():
-    return {"reference": await get_reference(), **get_market_prices()}
+    reference, latest_decision = await asyncio.gather(get_reference(), get_latest_decision())
+    clock = market_clock()
+    return {
+        "reference": reference, "latest_decision": latest_decision,
+        "market_clock": clock, **get_market_prices(clock),
+    }

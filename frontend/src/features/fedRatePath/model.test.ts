@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { buildSnapshots, calculateResearch, inferStart, makeExample, moveWeights, parseMarketCsv, type RateFix } from "./model";
+import {
+  buildSnapshots, calculateResearch, exampleClosures, goldPairs, inferStart, makeExample,
+  moveWeights, parseMarketCsv, rateAxis, type RateFix,
+} from "./model";
 
 const fixtures = (session: string, effr = 4): RateFix[] => [
   { date: session, effr, low: effr - 0.125, high: effr + 0.125 },
@@ -58,14 +61,16 @@ describe("Fed Rate Path model", () => {
       expect(mean).toBeCloseTo(meeting.midpoint);
       expect(meeting.outcomes.reduce((sum, outcome) => sum + outcome.probability, 0)).toBeCloseTo(1);
     }
-    const research = calculateResearch(history, fixes, history.length - 1);
+    const research = calculateResearch(history, history.length - 1, exampleClosures);
     expect(research.beta).not.toBeNull();
+    expect(research.standardError).toBeGreaterThan(0);
+    expect(research.rSquared).toBeGreaterThanOrEqual(0);
     expect(research.day?.date).toBe("2027-11-17");
     expect(research.week).not.toBeNull();
 
     const missingDate = history.at(-2)?.date;
     const withGap = history.filter(({ date }) => date !== missingDate);
-    expect(calculateResearch(withGap, fixes, withGap.length - 1).day).toBeNull();
+    expect(calculateResearch(withGap, withGap.length - 1, exampleClosures).day).toBeNull();
   });
 
   it("stops at a missing delivery month and rejects duplicate or invalid CSV values", () => {
@@ -78,5 +83,63 @@ describe("Fed Rate Path model", () => {
     expect(parseMarketCsv(csv)).toEqual([{ date: "2026-12-08", instrument: "2026-12", close: 95.9375 }]);
     expect(() => parseMarketCsv(csv + "\n2026-12-08,2026-12,95.9375")).toThrow(/row 3/);
     expect(() => parseMarketCsv(csv.replace("12-08", "02-30"))).toThrow(/row 2/);
+  });
+
+  it("ends the sample before the decision and offers hikes, pauses and a funding residual", () => {
+    const hike = makeExample("hikes");
+    const easing = makeExample("easing");
+    const flat = makeExample("flat");
+    expect(hike.rows.some(({ date }) => date === "2026-11-26")).toBe(false);
+    expect(hike.rows.at(-1)?.date).toBe("2026-12-08");
+    const hikePath = buildSnapshots(hike.rows, hike.fixes).at(-1)?.snapshot;
+    const easingPath = buildSnapshots(easing.rows, easing.fixes).at(-1)?.snapshot;
+    const flatPath = buildSnapshots(flat.rows, flat.fixes).at(-1)?.snapshot;
+    expect(hikePath?.meetings.at(-1)?.midpoint).toBeGreaterThan(4.125);
+    expect(easingPath?.meetings.at(-1)?.midpoint).toBeLessThan(4.125);
+    expect(flatPath?.meetings.at(-1)?.midpoint).toBeCloseTo(4.125);
+    expect(flatPath?.contracts.some(({ residualBp }) => Math.abs(residualBp ?? 0) > 0.5)).toBe(true);
+    expect(rateAxis([3.27, 4.12])).toEqual({ domain: [3.25, 4.25], ticks: [3.25, 3.5, 3.75, 4, 4.25] });
+  });
+
+  it("rebases a completed decision-day snapshot on the announced target without using a future EFFR fix", () => {
+    const example = makeExample("hikes");
+    const date = "2026-12-09";
+    const rows = example.rows.filter((row) => row.date === "2026-12-08").map((row) => ({ ...row, date }));
+    const official = example.fixes.map(({ date: day }) => ({ date: day, low: 3.75, high: 4, effr: 3.89 }));
+    const decision = { date, effective_date: "2026-12-10", low: 4, high: 4.25, source: "https://www.federalreserve.gov/" };
+    const snapshot = buildSnapshots(rows, official, decision)[0].snapshot;
+    expect(snapshot?.target).toEqual({ low: 4, high: 4.25 });
+    expect(snapshot?.fix.date).toBe("2026-12-08");
+    expect(snapshot?.startingEffr).toBeCloseTo(4.14);
+    expect(snapshot?.meetings[0]?.date).toBe("2027-01-27");
+    expect(buildSnapshots(rows, official)[0].snapshot).toBeNull();
+  });
+
+  it("pairs a decision-day ZQ move with the next GC return once and respects the selected date", () => {
+    const { rows, fixes } = makeExample();
+    const template = buildSnapshots(rows, fixes).at(-1)?.snapshot!;
+    const dates = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"];
+    const history = dates.map((date, i) => ({
+      date,
+      snapshot: {
+        ...template, date, gold: [100, 101, 102, 105, 107][i],
+        meetings: [{ ...template.meetings[1], midpoint: 4 + i / 10 }],
+      },
+    }));
+    const pairs = goldPairs(history, 4, exampleClosures);
+    expect(pairs.map(({ date, goldDate }) => [date, goldDate])).toEqual([
+      ["2026-12-08", "2026-12-08"], ["2026-12-09", "2026-12-10"], ["2026-12-11", "2026-12-11"],
+    ]);
+    expect(pairs[1].y).toBeCloseTo(Math.log(105 / 102) * 100);
+    expect(goldPairs(history, 2, exampleClosures).map(({ date }) => date)).toEqual(["2026-12-08"]);
+    expect(goldPairs(history.filter(({ date }) => date !== "2026-12-10"), 3, exampleClosures)
+      .some(({ date }) => date === "2026-12-09")).toBe(false);
+  });
+
+  it("rejects import rows before their settlement and on Thanksgiving", () => {
+    const clock = { trade_date: "2026-12-09", settled_through: "2026-12-08", closed_sessions: ["2026-11-26"] };
+    const header = "date,instrument,close\n";
+    expect(() => parseMarketCsv(header + "2026-12-09,2026-12,95.8", clock)).toThrow(/last eligible settlement/);
+    expect(() => parseMarketCsv(header + "2026-11-26,2026-12,95.8", clock)).toThrow(/without a scheduled settlement/);
   });
 });

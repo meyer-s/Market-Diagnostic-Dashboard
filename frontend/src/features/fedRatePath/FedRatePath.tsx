@@ -1,4 +1,4 @@
-import { type ChangeEvent, useMemo, useState } from "react";
+import { type ChangeEvent, useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import AccessibleChartFrame from "../../components/ui/AccessibleChartFrame";
@@ -8,11 +8,17 @@ import PageHeader from "../../components/ui/PageHeader";
 import PageState from "../../components/ui/PageState";
 import { useApi } from "../../hooks/useApi";
 import { commonGridProps, commonXAxisProps, commonYAxisProps } from "../../utils/chartUtils";
-import { type MarketBar, type RateFix, buildSnapshots, calculateResearch, calendarThrough, makeExample, parseMarketCsv } from "./model";
+import {
+  type Decision, type MarketBar, type MarketClock, type RateFix, type Scenario,
+  buildSnapshots, calculateResearch, calendarThrough, exampleClosures, isDecisionDate,
+  makeExample, nextDecisionDate, parseMarketCsv, rateAxis, scenarios,
+} from "./model";
 import "./fed-rate-path.css";
 
-type Feed = { reference: RateFix[]; rows: MarketBar[]; configured: boolean };
-const example = makeExample();
+type Feed = {
+  reference: RateFix[]; rows: MarketBar[]; configured: boolean;
+  latest_decision: Decision | null; market_clock: MarketClock;
+};
 const dateLabel = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const dateShort = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const monthLabel = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit", timeZone: "UTC" });
@@ -28,6 +34,8 @@ const sources = {
   nyfed: "https://www.newyorkfed.org/markets/reference-rates/effr",
   calendar: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
   revision: "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261112a.htm",
+  settlements: "https://www.cmegroup.com/market-data/settlements/settlements-details.html",
+  holidays: "https://www.cmegroup.com/trading-hours.html",
 };
 
 function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
@@ -42,41 +50,60 @@ function Stat({ label, value, detail }: { label: string; value: string; detail: 
 function repricingDetail(repricing: { date: string; bp: number } | null) {
   if (!repricing) return "Comparable sessions unavailable";
   const change = Math.abs(repricing.bp) >= 10
-    ? repricing.bp > 0 ? "Large dovish move" : "Large hawkish move"
-    : repricing.bp > 0.05 ? "More easing" : repricing.bp < -0.05 ? "More tightening" : "Little change";
+    ? repricing.bp > 0 ? "Large hawkish move" : "Large dovish move"
+    : repricing.bp > 0.05 ? "Higher rates priced" : repricing.bp < -0.05 ? "Lower rates priced" : "Little change";
   return `${change} · ${dateLabel.format(utc(repricing.date))}`;
 }
 
 export default function FedRatePath() {
   const { data, loading, error, refetch } = useApi<Feed>("/fed-rate-path");
-  const [mode, setMode] = useState<"example" | "feed" | "import" | null>(null);
+  const [selectedMode, setMode] = useState<"example" | "feed" | "import">("feed");
+  const [scenario, setScenario] = useState<Scenario>("easing");
   const [input, setInput] = useState<{ name: string; rows: MarketBar[] } | null>(null);
   const [fileError, setFileError] = useState("");
   const [session, setSession] = useState("");
   const [meetingDate, setMeetingDate] = useState("");
-  const official = data?.reference ?? [];
-  const currentFix = official.at(-1);
-  const selectedMode = mode ?? (data?.rows.length ? "feed" : "example");
+  const currentFix = data?.reference.at(-1);
+  const decision = data?.latest_decision ?? undefined;
+  const clock = data?.market_clock;
   const demo = selectedMode === "example";
+  const nextMeeting = decision && nextDecisionDate(decision.date);
+  const priorTarget = decision && data?.reference.filter((fix) => fix.date <= decision.date).at(-1);
+  const announcedChange = decision && priorTarget
+    ? Math.round((decision.low + decision.high - priorTarget.low - priorTarget.high) * 50) : null;
+  const decisionAction = announcedChange === null ? "Target" : announcedChange === 0 ? "Held"
+    : `${announcedChange > 0 ? "Raised" : "Lowered"} ${Math.abs(announcedChange)} bp to`;
+  const example = useMemo(() => makeExample(scenario), [scenario]);
+  const closed = useMemo(() => demo ? exampleClosures : new Set(clock?.closed_sessions), [demo, clock?.closed_sessions]);
   const rows = demo ? example.rows : selectedMode === "import" ? input?.rows : data?.rows;
   const fixes = demo ? example.fixes : data?.reference;
-  const history = useMemo(() => rows && fixes ? buildSnapshots(rows, fixes) : [], [rows, fixes]);
+  const currentDecision = demo ? undefined : decision;
+  const history = useMemo(() => rows && fixes ? buildSnapshots(rows, fixes, currentDecision) : [], [rows, fixes, currentDecision]);
   const sessions = history.filter((entry) => entry.snapshot?.meetings.length);
   const newest = sessions.at(-1)?.date ?? "";
   const index = history.findIndex((entry) => entry.date === (session || newest) && entry.snapshot?.meetings.length);
-  const activeIndex = index >= 0 ? index : history.findIndex((entry) => entry.date === newest);
+  const awaitingSettlement = selectedMode === "feed" && !session && !!newest && !!decision && newest < decision.date;
+  const activeIndex = awaitingSettlement ? -1 : index >= 0 ? index : history.findIndex((entry) => entry.date === newest);
   const snapshot = history[activeIndex]?.snapshot;
   const activeMeeting = snapshot?.meetings.find((meeting) => meeting.date === meetingDate) ?? snapshot?.meetings[0];
-  const research = snapshot && calculateResearch(history, fixes ?? [], activeIndex);
-  const baseline = snapshot ? (snapshot.fix.low + snapshot.fix.high) / 2 : 0;
+  const research = snapshot && calculateResearch(history, activeIndex, closed, currentDecision?.date);
+  const baseline = snapshot ? (snapshot.target.low + snapshot.target.high) / 2 : 0;
   const lastMeeting = snapshot?.meetings.at(-1);
-  const easing = lastMeeting ? (baseline - lastMeeting.midpoint) * 100 : 0;
+  const pricedChange = lastMeeting ? (lastMeeting.midpoint - baseline) * 100 : 0;
   const curve = snapshot ? [
     { time: utc(snapshot.date).getTime(), midpoint: baseline },
     ...snapshot.meetings.map((meeting) => ({ time: utc(meeting.date).getTime(), midpoint: meeting.midpoint })),
   ] : [];
   const tickInterval = Math.ceil(curve.length / 4);
   const timeTicks = curve.filter((_, index) => index % tickInterval === 0).map(({ time }) => time);
+  const yAxis = rateAxis(curve.map(({ midpoint }) => midpoint));
+
+  useEffect(() => {
+    if (demo) return;
+    const delay = clock?.trade_date && isDecisionDate(clock.trade_date) ? 60_000 : 300_000;
+    const timer = window.setInterval(() => { if (!document.hidden) refetch(); }, delay);
+    return () => window.clearInterval(timer);
+  }, [clock?.trade_date, demo, refetch]);
 
   function pickMode(next: typeof selectedMode) {
     setMode(next);
@@ -91,7 +118,8 @@ export default function FedRatePath() {
     if (!file) return;
     try {
       if (file.size > 600_000) throw new Error("Choose a CSV under 600 KB.");
-      const imported = parseMarketCsv(await file.text());
+      if (!clock) throw new Error("The exchange settlement clock is unavailable. Retry the reference feed before importing.");
+      const imported = parseMarketCsv(await file.text(), clock);
       setInput({ name: file.name, rows: imported });
       pickMode("import");
     } catch (failure) {
@@ -106,8 +134,8 @@ export default function FedRatePath() {
       <PageHeader
         title="Fed Rate Path"
         description="What Fed funds futures imply for each policy decision, how that pricing changed, and how gold moved alongside it."
-        meta={currentFix && (
-          <span>Official target range {range(currentFix.low, currentFix.high)} · EFFR {rate(currentFix.effr)} · {dateLabel.format(utc(currentFix.date))}</span>
+        meta={!demo && currentFix && (
+          <span>Published EFFR {rate(currentFix.effr)} · {dateLabel.format(utc(currentFix.date))} · Target in effect for that fixing {range(currentFix.low, currentFix.high)}</span>
         )}
       />
 
@@ -115,15 +143,28 @@ export default function FedRatePath() {
         <label className="fed-path-control">
           Data source
           <select value={selectedMode} onChange={(event) => pickMode(event.target.value as typeof selectedMode)}>
+            <option value="feed">Market data</option>
             <option value="example">Illustrative data</option>
-            <option value="feed" disabled={!data?.configured}>Published snapshots</option>
             {input && <option value="import">Imported CSV</option>}
           </select>
         </label>
-        {snapshot && (
+        {demo && (
+          <label className="fed-path-control">
+            Illustrative scenario
+            <select value={scenario} onChange={(event) => {
+              setScenario(event.target.value as Scenario);
+              setSession("");
+              setMeetingDate("");
+            }}>
+              {Object.entries(scenarios).map(([id, config]) => <option key={id} value={id}>{config.label}</option>)}
+            </select>
+          </label>
+        )}
+        {sessions.length > 0 && (
           <label className="fed-path-control">
             Snapshot date
-            <select value={snapshot.date} onChange={(event) => { setSession(event.target.value); setMeetingDate(""); }}>
+            <select value={session} onChange={(event) => { setSession(event.target.value); setMeetingDate(""); }}>
+              <option value="">{awaitingSettlement ? "Select historical snapshot" : `Latest · ${dateLabel.format(utc(newest))}`}</option>
               {[...sessions].reverse().map((entry) => (
                 <option key={entry.date} value={entry.date}>{dateLabel.format(utc(entry.date))}</option>
               ))}
@@ -140,19 +181,34 @@ export default function FedRatePath() {
       {demo && (
         <div className="fed-path-notice" role="status">
           <strong>Illustrative data</strong>
-          <span>These prices and model results are synthetic. {data?.configured ? "Select Published snapshots to use the configured feed." : "Import a price CSV to calculate the market path."}</span>
+          <span>The starting rate, prices and results in this view are fictional.</span>
         </div>
+      )}
+      {!demo && decision && (
+        <section className="fed-path-outcomes fed-path-decision" aria-labelledby="fed-decision-title">
+          <div>
+            <h2 id="fed-decision-title">Latest FOMC decision</h2>
+            <p><strong>{decisionAction} {range(decision.low, decision.high)}</strong> · Announced {dateLabel.format(utc(decision.date))}
+              {decision.effective_date && <> · Effective {dateLabel.format(utc(decision.effective_date))}</>}</p>
+          </div>
+          {nextMeeting && <p>Next scheduled decision <strong>{dateLabel.format(utc(nextMeeting))}</strong></p>}
+          <a href={decision.source}>Federal Reserve implementation note</a>
+        </section>
       )}
       {selectedMode === "import" && input && (
         <div className="fed-path-notice"><strong>{input.name}</strong><span>Price data stays in this browser session.</span></div>
       )}
-      {(!demo && !snapshot) && (
+      {(!demo && !snapshot && (!loading || !data)) && (
         <PageState
           variant={loading ? "loading" : error ? "error" : "empty"}
-          title={loading ? "Loading reference rates" : "Market path unavailable"}
+          title={loading ? "Loading reference rates" : awaitingSettlement ? "Awaiting the first post-decision snapshot" : "Market path unavailable"}
           message={selectedMode === "import"
             ? "A snapshot needs a matching published EFFR and a contiguous run of monthly futures closes from the session month through a scheduled decision."
-            : "No usable settlement snapshots have arrived from the configured feed."}
+            : awaitingSettlement
+              ? "Select a historical snapshot to view what the market had priced before the announcement."
+              : data?.configured
+                ? "No usable settlement snapshots have arrived from the configured feed."
+                : "Import completed ZQ settlements or select Illustrative data to explore the model."}
           actions={error && <button type="button" className="field-button field-button-secondary" onClick={refetch}>Retry reference feed</button>}
         />
       )}
@@ -165,20 +221,22 @@ export default function FedRatePath() {
             <div className="fed-path-notice"><strong>Partial horizon</strong><span>The available curve reaches {dateLabel.format(utc(lastMeeting!.date))}. Twelve-month easing requires all 13 monthly contracts and calendar coverage.</span></div>
           )}
           <dl className="fed-path-stats">
-            <Stat label="12-month easing"
-              value={snapshot.complete ? signed(easing) + " bp" : "—"}
-              detail={snapshot.complete && lastMeeting ? `Through ${dateLabel.format(utc(lastMeeting.date))}` : "Full curve unavailable"} />
+            <Stat label="12-month priced change"
+              value={snapshot.complete ? signed(pricedChange) + " bp" : "—"}
+              detail={snapshot.complete && lastMeeting ? `${Math.abs(pricedChange) < 0.05 ? "Flat" : pricedChange < 0 ? "Net cuts" : "Net hikes"} · Through ${dateLabel.format(utc(lastMeeting.date))}` : "Full curve unavailable"} />
             <Stat label="1-session repricing" value={research.day ? signed(research.day.bp) + " bp" : "—"} detail={repricingDetail(research.day)} />
             <Stat label="5-session repricing" value={research.week ? signed(research.week.bp) + " bp" : "—"} detail={repricingDetail(research.week)} />
             <Stat label="Gold sensitivity" value={research.beta === null ? "—" : signed(research.beta, 2) + "%"}
-              detail={research.beta === null ? `${research.pairs} matched moves · 30 required` : `Per +10 bp of easing · ${research.pairs} matched moves`} />
+              detail={research.beta === null
+                ? `${research.pairs} matched moves · At least 30 and rate variation needed`
+                : `Per +10 bp in priced rates · ${research.pairs} pairs${research.standardError !== null ? ` · SE ${research.standardError.toFixed(2)}%` : ""}${research.rSquared !== null ? ` · R² ${research.rSquared.toFixed(2)}` : ""}`} />
           </dl>
 
           <div className="fed-path-grid">
             <AccessibleChartFrame
               title="Implied policy path"
               description={`Target midpoint after each policy decision · ${observedDate} close`}
-              summary={`Starting target ${range(snapshot.fix.low, snapshot.fix.high)} · EFFR fix ${rate(snapshot.fix.effr)} on ${dateLabel.format(utc(snapshot.fix.date))}`}
+              summary={`Starting target ${range(snapshot.target.low, snapshot.target.high)} · ${demo ? "Illustrative fixing" : "Published EFFR"} ${rate(snapshot.fix.effr)} on ${dateLabel.format(utc(snapshot.fix.date))}`}
               dataTable={(
                 <table className="fed-path-table">
                   <caption className="sr-only">Implied policy path</caption>
@@ -199,7 +257,7 @@ export default function FedRatePath() {
                     <XAxis {...commonXAxisProps} dataKey="time" type="number" scale="time" domain={["dataMin", "dataMax"]}
                       ticks={timeTicks} padding={{ left: 12, right: 12 }}
                       tickFormatter={(value: number) => monthLabel.format(new Date(value))} minTickGap={20} />
-                    <YAxis {...commonYAxisProps} width={51} domain={[(value: number) => value - 0.08, (value: number) => value + 0.08]}
+                    <YAxis {...commonYAxisProps} width={51} domain={yAxis.domain} ticks={yAxis.ticks}
                       tickFormatter={(value: number) => rate(value)} />
                     <ReferenceLine y={baseline} stroke="var(--field-text-muted)" strokeDasharray="4 4" />
                     <Tooltip labelFormatter={(value) => dateShort.format(new Date(Number(value)))} formatter={(value) => rate(Number(value))}
@@ -230,7 +288,6 @@ export default function FedRatePath() {
                 ))}
               </ul>
               {activeMeeting.postDays <= 4 && <p>Only {activeMeeting.postDays} calendar days follow this decision in its contract month. Small price changes can move the estimate.</p>}
-              {activeMeeting.date === snapshot.date && <p>This decision falls on the snapshot date. Closing prices can already reflect the announcement.</p>}
             </section>
           </div>
 
@@ -238,12 +295,17 @@ export default function FedRatePath() {
             <DataScroller label="Monthly futures prices">
               <table className="fed-path-table">
                 <caption className="sr-only">Monthly futures prices used in this snapshot</caption>
-                <thead><tr><th scope="col">Delivery month</th><th scope="col">ZQ close</th><th scope="col">Implied monthly EFFR</th></tr></thead>
-                <tbody>{snapshot.contracts.map(({ month, close }) => (
-                  <tr key={month}><th scope="row">{month}</th><td>{close.toFixed(4)}</td><td>{(100 - close).toFixed(4)}%</td></tr>
+                <thead><tr><th scope="col">Delivery month</th><th scope="col">ZQ settlement</th><th scope="col">Price-implied average</th><th scope="col">Path-implied average</th><th scope="col">Residual</th></tr></thead>
+                <tbody>{snapshot.contracts.map(({ month, close, fittedAverage, residualBp }) => (
+                  <tr key={month}>
+                    <th scope="row">{month}</th><td>{close.toFixed(4)}</td><td>{(100 - close).toFixed(4)}%</td>
+                    <td>{fittedAverage === null ? "—" : fittedAverage.toFixed(4) + "%"}</td>
+                    <td>{residualBp === null ? "—" : signed(residualBp, 2) + " bp"}</td>
+                  </tr>
                 ))}</tbody>
               </table>
             </DataScroller>
+            <p>The residual is the path-implied monthly average minus the price-implied average. A positive residual means the continuous policy path implies a higher monthly rate than the contract.</p>
           </DetailsDisclosure>
         </>
       )}
@@ -251,19 +313,22 @@ export default function FedRatePath() {
         <div className="fed-path-method">
           <p>Each ZQ price implies a calendar-day average of 100 − price. The current meeting month uses published EFFR through the preceding session, with the last fixing carried over weekends and holidays. Later full months without a meeting anchor the path. Adjacent meeting months solve backward from the next anchor when available and forward from the preceding level otherwise.</p>
           <p>The model translates implied EFFR into target midpoints using the observed EFFR-to-midpoint gap. It distributes each expected change between adjacent 25 bp moves, then combines their weights across meetings. Displayed probabilities are rounded and outcomes below 0.05% are omitted.</p>
-          <p>Positive repricing means more easing for the most distant meeting shared by both snapshots. A move of 10 bp or more is flagged. Gold sensitivity is the regression slope of daily GC log returns on matched changes in priced easing over up to 60 sessions, using at least 30 pairs. It measures historical association.</p>
+          <p>Positive repricing means higher implied rates for the most distant meeting shared by both snapshots. A move of 10 bp or more is flagged. The gold regression uses up to 60 settlement sessions and requires 30 matched changes. GC settles before the usual FOMC release, so a decision-day ZQ move is paired with the next GC settlement return. That return is used once. The estimate includes an HC3 standard error and R² when estimable.</p>
+          <p>Market snapshots use completed settlements. Same-day rows become eligible at 3:15 p.m. ET, after the normal ZQ settlement window. The calendar excludes weekends and common full-day settlement holidays.</p>
           <p>The schedule covers policy decisions through {dateLabel.format(utc(calendarThrough))}. Historical reconstructions use the currently published calendar and reference fixings.</p>
           <ul>
             <li><a href={sources.cme}>CME methodology and worked example</a></li>
             <li><a href={sources.nyfed}>New York Fed effective rate and target range</a></li>
             <li><a href={sources.calendar}>Federal Reserve FOMC calendars</a></li>
             <li><a href={sources.revision}>Revised 2027 decision schedule</a></li>
+            <li><a href={sources.settlements}>CME settlement times</a></li>
+            <li><a href={sources.holidays}>CME holiday schedules</a></li>
           </ul>
         </div>
       </DetailsDisclosure>
       <section id="fed-path-format" className="fed-path-outcomes">
         <h2>CSV format</h2>
-        <p>Use one row per session and monthly ZQ contract. Enter delivery months as YYYY-MM. Include optional GC rows from a roll-adjusted gold futures series. Use completed daily prices for every contract on the same session.</p>
+        <p>Use one row per session and monthly ZQ contract. Enter delivery months as YYYY-MM. Include optional GC rows from a roll-adjusted series of official gold futures settlements. Use the exchange trade date and completed daily settlements.</p>
         <pre>{'date,instrument,close\n2026-12-08,2026-12,95.9375\n2026-12-08,2027-01,95.8250\n2026-12-08,GC,4100.00'}</pre>
         <p>These rows illustrate the format. A full 12-month read needs all 13 delivery months starting with the snapshot month. Include prior sessions for repricing and gold sensitivity.</p>
       </section>
