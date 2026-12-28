@@ -19,7 +19,11 @@ from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
-import time
+from app.services.endpoint_response_cache import (
+    load_response_snapshot,
+    response_refresh_lock,
+    store_response_snapshot,
+)
 from app.utils.db_helpers import get_db_session
 from app.models.options_alerts import OptionAlertEvent
 from app.models.sector_projection import SectorProjectionRun, SectorProjectionValue
@@ -35,16 +39,15 @@ from app.services.sector_projection import (
 )
 from app.models.system_status import SystemStatus
 from typing import Dict
-from app.services.sector_projection_analytics import build_sector_projection_analytics
+from app.services.sector_projection_analytics import ANALYTICS_VERSION, build_sector_projection_analytics
 
 router = APIRouter()
 
 # Cache historical scores since they don't change (based on date)
 _historical_scores_cache = {}
 _cache_date = None
-_analytics_cache_key = None
-_analytics_cache_payload = None
-_analytics_cache_expires_at = 0.0
+_ANALYTICS_NAMESPACE = "sector-projection-analytics"
+_ANALYTICS_TTL_SECONDS = 300
 
 def _get_or_compute_historical_scores(db: Session) -> Dict[str, float]:
     """Get cached historical scores or compute them once per day (UTC)."""
@@ -151,7 +154,6 @@ def get_projection_analytics(
     scanner_days: int = Query(45, ge=14, le=180),
 ):
     """Return compact stability, uncertainty, scanner, and leadership analytics."""
-    global _analytics_cache_key, _analytics_cache_payload, _analytics_cache_expires_at
     cutoff = datetime.utcnow().date() - timedelta(days=days)
     with get_db_session() as db:
         run = get_latest_sector_projection_run(db)
@@ -166,43 +168,65 @@ def get_projection_analytics(
             .filter(OptionAlertEvent.triggered_at >= scanner_cutoff, OptionAlertEvent.triggered_at < scanner_end)
             .scalar()
         )
-        cache_key = (run.id, latest_scanner_event_id, days, scanner_days)
-        if (
-            _analytics_cache_key == cache_key
-            and _analytics_cache_payload is not None
-            and time.monotonic() < _analytics_cache_expires_at
-        ):
-            return _analytics_cache_payload
-        values = db.query(SectorProjectionValue).filter_by(run_id=run.id).all()
-        latest_by_horizon = {}
-        for value in values:
-            latest_by_horizon.setdefault(value.horizon, []).append(
-                {
-                    "sector_symbol": value.sector_symbol,
-                    "sector_name": value.sector_name,
-                    "score_total": value.score_total,
-                    "rank": value.rank,
-                }
+
+    # Keep one namespace so snapshot retention bounds all runs and window variants.
+    cache_key = (
+        f"{_ANALYTICS_NAMESPACE}:{ANALYTICS_VERSION}-{run.id}-{latest_scanner_event_id}"
+        f"-{cutoff}-{days}-{scanner_days}"
+    )
+    snapshot = load_response_snapshot(cache_key)
+    if snapshot is not None and snapshot.is_fresh(_ANALYTICS_TTL_SECONDS):
+        return snapshot.payload
+
+    # Never hold a query session while waiting. Even different windows rebuild
+    # the same large history, so allow just one cold build across API workers.
+    with response_refresh_lock(_ANALYTICS_NAMESPACE):
+        snapshot = load_response_snapshot(cache_key)
+        if snapshot is not None and snapshot.is_fresh(_ANALYTICS_TTL_SECONDS):
+            return snapshot.payload
+
+        with get_db_session() as db:
+            values = db.query(SectorProjectionValue).filter_by(run_id=run.id).all()
+            latest_by_horizon = {}
+            for value in values:
+                latest_by_horizon.setdefault(value.horizon, []).append(
+                    {
+                        "sector_symbol": value.sector_symbol,
+                        "sector_name": value.sector_name,
+                        "score_total": value.score_total,
+                        "rank": value.rank,
+                    }
+                )
+            history = build_sector_projection_history(db, cutoff)
+            # Leave large JSON/text columns in Postgres. Bound this read to the
+            # event ID used for the key, even if new events arrived while waiting.
+            scanner_events = ()
+            if latest_scanner_event_id is not None:
+                scanner_events = (
+                    db.query(
+                        OptionAlertEvent.symbol,
+                        OptionAlertEvent.triggered_at,
+                        OptionAlertEvent.selected_option_type,
+                        OptionAlertEvent.opportunity_score,
+                    )
+                    .filter(
+                        OptionAlertEvent.triggered_at >= scanner_cutoff,
+                        OptionAlertEvent.triggered_at < scanner_end,
+                        OptionAlertEvent.id <= latest_scanner_event_id,
+                    )
+                    .order_by(OptionAlertEvent.triggered_at.asc(), OptionAlertEvent.id.asc())
+                    .yield_per(512)
+                )
+            payload = build_sector_projection_analytics(
+                history=history,
+                latest_by_horizon=latest_by_horizon,
+                scanner_events=scanner_events,
+                as_of=run.as_of_date,
+                scanner_lookback_days=scanner_days,
             )
-        history = build_sector_projection_history(db, cutoff)
-        scanner_events = (
-            db.query(OptionAlertEvent)
-            .filter(OptionAlertEvent.triggered_at >= scanner_cutoff, OptionAlertEvent.triggered_at < scanner_end)
-            .order_by(OptionAlertEvent.triggered_at.asc(), OptionAlertEvent.id.asc())
-            .all()
-        )
-        payload = build_sector_projection_analytics(
-            history=history,
-            latest_by_horizon=latest_by_horizon,
-            scanner_events=scanner_events,
-            as_of=run.as_of_date,
-            scanner_lookback_days=scanner_days,
-        )
         payload["run_id"] = run.id
         payload["price_as_of_date"] = (run.config_json or {}).get("price_as_of_date")
-        _analytics_cache_key = cache_key
-        _analytics_cache_payload = payload
-        _analytics_cache_expires_at = time.monotonic() + 300.0
+        store_response_snapshot(cache_key, payload)
         return payload
 
 @router.post("/sectors/projections/refresh")

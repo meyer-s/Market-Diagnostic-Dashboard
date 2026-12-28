@@ -355,10 +355,11 @@ def get_latest_sector_projection_run(
     )
     if search_limit is not None:
         query = query.limit(search_limit)
-    runs = query.all()
-    if include_excluded:
-        return runs[0] if runs else None
-    for run in runs:
+    # Cache hits also need the latest eligible ID. Stream a small batch instead
+    # of materializing every historical run and its JSON just to inspect the first.
+    for run in query.yield_per(8):
+        if include_excluded:
+            return run
         if not is_sector_run_excluded_from_latest(run):
             values = db.query(SectorProjectionValue).filter_by(run_id=run.id).all()
             read_warnings = validate_sector_projection_quality(_projection_dicts_from_values(values))

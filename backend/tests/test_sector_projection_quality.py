@@ -219,6 +219,25 @@ def test_invalid_or_duplicate_session_does_not_enter_peer_scoring(bad_date):
     assert any(warning["type"] == "missing_sector_projections" for warning in validate_sector_projection_quality(rows))
 
 
+def test_latest_run_can_skip_a_full_batch_without_ignoring_search_limit():
+    db = _session()
+    good, _ = save_sector_projection_run(
+        db, _projection_rows(), system_state="YELLOW", as_of_date=date(2026, 11, 1)
+    )
+    for day in range(2, 12):
+        db.add(SectorProjectionRun(
+            as_of_date=date(2026, 11, day),
+            system_state="YELLOW",
+            model_version="test",
+            config_json={"excluded_from_latest": True},
+        ))
+    db.commit()
+    assert get_latest_sector_projection_run(db, search_limit=10) is None
+    assert get_latest_sector_projection_run(db).id == good.id
+    assert get_latest_sector_projection_run(db, include_excluded=True).as_of_date == date(2026, 11, 11)
+    db.close()
+
+
 def test_sector_missing_latest_session_cannot_compete_at_an_older_end_date():
     frames = _source_price_frames()
     frames["XLE"] = frames["XLE"].iloc[:-1].copy()

@@ -1,4 +1,15 @@
 services:
+  # Keep Docker's dynamic addresses clear of the IB Gateway clients below.
+  db:
+    networks:
+      default:
+        ipv4_address: 172.18.0.7
+
+  frontend:
+    networks:
+      default:
+        ipv4_address: 172.18.0.6
+
   backend:
     depends_on:
       ibgateway:
