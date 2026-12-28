@@ -91,7 +91,7 @@ export default function InstitutionalFlow() {
             <p>Source: {data.method.source}. Method: {data.method.name}.</p>
             <p>Metals funds include physical-metal products and mining-equity funds. Raw turnover is instrument-specific and does not measure institutional participation.</p>
             <p>Fund creations/redemptions and investor holdings require separate source data; this view does not supply them.</p>
-            <a className="inline-block min-h-11 underline" href="https://finance.yahoo.com/markets/crypto/all/" target="_blank" rel="noopener noreferrer">Yahoo volume definitions ↗</a>
+            <a className="inline-block min-h-11 underline" href="https://finance.yahoo.com/markets/crypto/all/" target="_blank" rel="noopener noreferrer">Yahoo crypto market table ↗</a>
           </div>
         </details>
       </section>

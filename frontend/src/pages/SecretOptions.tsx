@@ -1,3 +1,5 @@
+import { calendarDte, displayLosses } from "../utils/optionDisclosure";
+import { parseTimestamp as parseApiTime } from "../utils/styleUtils";
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   LineChart,
@@ -149,7 +151,7 @@ export { formatLearningCanaryLabel } from "../features/secretOptions";
 
 const formatRelativeTime = (value: string | Date | null | undefined) => {
   if (!value) return "n/a";
-  const parsed = value instanceof Date ? value : new Date(value);
+  const parsed = parseApiTime(value);
   if (Number.isNaN(parsed.getTime())) return "n/a";
   const diffMs = Math.max(0, Date.now() - parsed.getTime());
   const minutes = Math.floor(diffMs / 60000);
@@ -385,7 +387,7 @@ const PositionTimelineCell = memo(function PositionTimelineCell({
   const sourceConfidence = clampRange(position.source_match_confidence ?? (lane?.matched ? 0.65 : 0.15), 0, 1);
   const urgency = lane?.urgency ?? deriveUrgencyFromDays(remainingDays ?? 999);
   const isLowConfidence = sourceConfidence < 0.6 || !lane?.matched;
-  const dteLabel = metrics.dte !== null && metrics.dte !== undefined ? `${metrics.dte} DTE` : "DTE n/a";
+  const dteLabel = `${metrics.dte ?? calendarDte(position.expiration) ?? "—"} DTE`;
   const metaLabel = `${formatDate(position.expiration)} / ${dteLabel}`;
   const timelineStart = toDate(position.trade_date) ?? toDate(position.source_triggered_at) ?? new Date();
   const timelineEnd = toDate(position.expiration) ?? addDays(timelineStart, Math.max(1, lane?.totalDays ?? 1));
@@ -859,7 +861,7 @@ function MobilePositionCard({
             <PositionIndexBadges context={rowContext} />
           </div>
           <div className="mt-0.5 truncate text-xs text-stealth-400">
-            {positionContractSummary(position)} · {formatDate(position.expiration)} · {metrics.dte ?? "—"} DTE
+            {positionContractSummary(position)} · {formatDate(position.expiration)} · {metrics.dte ?? calendarDte(position.expiration) ?? "—"} DTE
           </div>
         </div>
         <div className="shrink-0 text-right tabular-nums">
@@ -3998,6 +4000,8 @@ export default function SecretOptions() {
     };
   }, [positions]);
 
+  const reportedLosses = displayLosses(positionsLoadedAt, positions.length, positions.filter(item => Number.isFinite(item.metrics?.pnl?.dollar)).length, filterCounts.losing);
+
   const timelineLanes = useMemo(() => {
     return sortedPositions.map(({ position, metrics }) => {
       const evaluation = evaluationByPositionId[position.id] || null;
@@ -4949,18 +4953,18 @@ export default function SecretOptions() {
                     }>
                       {totals.markedCount > 0 ? formatCurrency(totals.totalPnl, 0) : "—"}
                     </span>
-                    <span className="mx-1.5 text-stealth-700">·</span>Cost {formatCurrency(totals.totalCost, 0)}
-                    <span className="mx-1.5 text-stealth-700">·</span>Marks {totals.markedCount}/{totals.count}
+                    <span className="mx-1.5 text-stealth-700">·</span>Cost {positionsLoadedAt ? formatCurrency(totals.totalCost, 0) : "—"}
+                    <span className="mx-1.5 text-stealth-700">·</span>Marks {positionsLoadedAt ? `${totals.markedCount}/${totals.count}` : "—"}
                     <span className="mx-1.5 text-stealth-700">·</span>Linked {openAttribution.linked}/{openAttribution.total}
                   </div>
                 </div>
-                <span className="rounded-full border border-stealth-700 bg-stealth-900/70 px-2 py-1 text-xs uppercase tracking-wide text-stealth-400">{totals.count} open</span>
+                <span className="rounded-full border border-stealth-700 bg-stealth-900/70 px-2 py-1 text-xs uppercase tracking-wide text-stealth-400">{positionsLoadedAt ? totals.count : "—"} open</span>
               </div>
               <div className="mt-3 grid grid-cols-4 gap-1.5">
                 {[
                   { label: "Review", value: reviewSoonCount, filter: "attention" as PositionFilter, tone: "text-yellow-200" },
                   { label: "Overdue", value: evaluationSummary.overdue, filter: "overdue" as PositionFilter, tone: "text-rose-200" },
-                  { label: "Losing", value: filterCounts.losing, filter: "losing" as PositionFilter, tone: "text-rose-200" },
+                  { label: "Losing", value: reportedLosses, filter: "losing" as PositionFilter, tone: "text-rose-200" },
                   { label: "Low conf", value: filterCounts.lowConfidence, filter: "lowConfidence" as PositionFilter, tone: "text-stealth-200" },
                 ].map((metric) => (
                   <button key={metric.label} type="button" onClick={() => toggleFilter(metric.filter)} aria-pressed={positionFilter === metric.filter} className={`min-h-14 rounded-lg border px-1.5 py-2 text-center ${positionFilter === metric.filter ? "border-sky-400/55 bg-sky-500/10" : "border-stealth-800 bg-stealth-950/30"}`}>
@@ -5203,7 +5207,7 @@ export default function SecretOptions() {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-semibold text-stealth-100">Position Summary</h2>
               <span className="rounded-full border border-stealth-700 bg-stealth-900/70 px-2 py-0.5 text-xs uppercase tracking-[0.14em] text-stealth-400">
-                Open {totals.count}
+                Open {positionsLoadedAt ? totals.count : "—"}
               </span>
             </div>
             {positions.length > 0 ? (
@@ -5233,7 +5237,7 @@ export default function SecretOptions() {
                     title="Open positions with negative live P/L."
                     className={filterChipClass("losing", "border-rose-500/35 bg-rose-500/10 text-rose-200")}
                   >
-                    Losing {filterCounts.losing}
+                    Losing {reportedLosses}
                   </button>
                   <button
                     type="button"
@@ -5260,7 +5264,7 @@ export default function SecretOptions() {
                     </span>
                   </span>
                   <span title="Positions with a current bid/ask midpoint or last contract price.">
-                    Marks <span className="text-stealth-200">{totals.markedCount}/{totals.count}</span>
+                    Marks <span className="text-stealth-200">{positionsLoadedAt ? `${totals.markedCount}/${totals.count}` : "—"}</span>
                   </span>
                 </div>
               </div>
@@ -5297,7 +5301,7 @@ export default function SecretOptions() {
                   <History className="h-3.5 w-3.5" aria-hidden="true" /> P/L history
                 </button>
                 <div className="border-t border-stealth-800 px-2 py-2 text-xs leading-5 text-stealth-500">
-                  Cost {formatCurrency(totals.totalCost, 0)} · linked {openAttribution.linked}/{openAttribution.total}
+                  Cost {positionsLoadedAt ? formatCurrency(totals.totalCost, 0) : "—"} · linked {positionsLoadedAt ? `${openAttribution.linked}/${openAttribution.total}` : "—"}
                   {closedAttribution.linked > 0 ? ` · history ${formatPercent(closedAttribution.linkedWinRate, 0)} win rate` : ""}
                 </div>
               </div>
@@ -5770,7 +5774,7 @@ export default function SecretOptions() {
                             {opportunity.group}
                             {strategyPlan ? ` · max loss ${formatCurrency(strategyPlan.primary.max_loss)}` : ""}
                             {` · 30D chain pct ${formatPercent(opportunity.iv_percentile, 0)} · IV/HV ${formatPointChange(opportunity.iv_hv_spread, 1)}`}
-                            {contract.reward_risk !== null && contract.reward_risk !== undefined ? ` · ${contract.reward_risk.toFixed(2)}R` : ""}
+                            {contract.reward_risk !== null && contract.reward_risk !== undefined ? ` · Single-leg exit ${contract.reward_risk.toFixed(2)}R` : ""}
                             {contract.open_interest !== null && contract.open_interest !== undefined ? ` · OI ${contract.open_interest}` : ""}
                           </div>
                           {positionMatch ? (
@@ -5914,7 +5918,7 @@ export default function SecretOptions() {
                   {selected.position.symbol} {positionContractSummary(selected.position)}
                 </h2>
                 <p className="mt-0.5 text-xs font-medium text-stealth-400">
-                  {formatDate(selected.position.expiration)} · {selected.metrics.dte ?? "n/a"} DTE · {selected.position.contracts} held
+                  {formatDate(selected.position.expiration)} · {selected.metrics.dte ?? calendarDte(selected.position.expiration) ?? "n/a"} DTE · {selected.position.contracts} held
                 </p>
                 {selected.position.rolled_from_position_id ? (
                   <div className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-violet-200">

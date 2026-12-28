@@ -89,7 +89,7 @@ FRED_LABELS: Dict[str, str] = {
     "shelter_cpi_index": "shelter CPI",
     "rent_cpi_index": "rent CPI",
     "housing_cpi_index": "housing CPI",
-    "median_housing_cpi_index": "median housing CPI",
+    "median_housing_cpi_index": "all-item median CPI",
     "new_home_sales": "new home sales",
 }
 

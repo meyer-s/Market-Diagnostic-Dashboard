@@ -72,7 +72,7 @@ INDICATOR_METADATA = {
             "yellow_below": 70
         },
         "typical_range": (
-            "RSP/SPY ratio typically clusters near 1.0. Sector participation above 70% is healthy; "
+            "RSP/SPY divides adjusted ETF prices directly. Compare the ratio with its own history. Sector participation above 70% is healthy; "
             "below 40% indicates most sectors are lagging. Return breadth above 60% is constructive."
         ),
         "impact": (
@@ -166,7 +166,7 @@ INDICATOR_METADATA = {
         "name": "Consumer Health Index",
         "description": "Derived indicator measuring consumer financial health by comparing spending and income growth against inflation. Combines PCE (Personal Consumption Expenditures), PI (Personal Income), and CPI (Consumer Price Index) to assess real consumer capacity.",
         "relevance": "When spending and income growth outpace inflation, consumers have expanding real purchasing power and economic health is strong. When inflation outpaces spending/income growth, consumers face a squeeze with declining real purchasing power, signaling economic stress.",
-        "scoring": "Final output is a stability score (0-100) where HIGHER = HEALTHIER CONSUMERS = MORE STABLE. Backend calculates real consumer purchasing power by comparing spending/income growth against inflation: [(PCE - CPI) + (PI - CPI)] / 2. Positive spread normalized to higher stability scores. Thresholds: ≥70 = GREEN (healthy), 40-69 = YELLOW (neutral), <40 = RED (stress).",
+        "scoring": "Final output is a stability score (0-100) where HIGHER = HEALTHIER CONSUMERS = MORE STABLE. Backend calculates real consumer purchasing power by comparing spending/income growth against inflation: [(PCE - CPI) + (PI - CPI)] / 2. The standardized macro term contributes 85% and standardized consumer discretionary versus staples (XLY/XLP) contributes 15%. Thresholds: ≥70 = GREEN (healthy), 40-69 = YELLOW (neutral), <40 = RED (stress).",
         "direction": -1,
         "positive_is_good": True,
         "interpretation": "Positive spread = Real consumer purchasing power expanding (GOOD). Negative spread = Inflation squeeze on consumers (BAD). Shows whether consumer fundamentals support economic growth or signal contraction.",

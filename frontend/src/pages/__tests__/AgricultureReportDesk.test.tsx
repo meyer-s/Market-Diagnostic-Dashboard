@@ -204,7 +204,7 @@ describe("AgricultureReportDesk", () => {
     expect(screen.getByLabelText("Release date")).toHaveProperty("value", "2026-08-10");
     fireEvent.click(screen.getByRole("button", { name: /Commitments of Traders/ }));
 
-    expect(screen.getByLabelText("Release date")).toHaveProperty("value", "2026-08-17");
+    expect(screen.getByLabelText("Positions as of")).toHaveProperty("value", "2026-08-17");
     expect(screen.getByRole("option", { name: /Latest COT record/ })).toBeTruthy();
   });
 

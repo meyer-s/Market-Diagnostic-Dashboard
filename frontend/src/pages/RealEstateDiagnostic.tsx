@@ -1092,7 +1092,7 @@ function BuyerSellerDivergenceChart({
         <CardHeader
           kicker="Demand vs Supply"
           title="Home buyers vs seller supply"
-          tooltipText="Buyer demand uses new home sales so the chart can span full housing cycles. Seller supply is built from permits, starts, and completions. Both lines are indexed to 100 at the start of the selected window, so the divergence compares relative performance over 1Y, 5Y, 15Y, or 30Y on the same basis."
+          tooltipText="Buyer demand uses the trailing three-month mean of new home sales so the chart can span full housing cycles. Seller supply is built from permits, starts, and completions. Both lines are indexed to 100 at the start of the selected window, so the divergence compares relative performance over 1Y, 5Y, 15Y, or 30Y on the same basis."
         />
       </div>
       <div className="mb-3 grid gap-3 md:grid-cols-3">
@@ -1100,7 +1100,7 @@ function BuyerSellerDivergenceChart({
           label="Buyer Demand"
           value={`${latest.buyers_raw.toFixed(0)}K`}
           tone="text-sky-300"
-          detail="New home sales, seasonally adjusted annual rate"
+          detail="New home sales · 3-month mean of monthly SAAR"
         />
         <StatTile
           label="Seller Proxy"
@@ -1203,7 +1203,7 @@ function AffordabilityChart({
     () => [
       { key: "rent", label: "Rent CPI (YoY)", data: horizonRentCpi, color: "#f59e0b", dash: undefined as string | undefined, percent: true },
       { key: "housing", label: "Housing CPI (YoY)", data: horizonHousingCpi, color: "#38bdf8", dash: "5 3", percent: true },
-      { key: "median", label: "Median Housing", data: horizonMedianHousingCpi, color: "#a78bfa", dash: "3 3", percent: false },
+      { key: "median", label: "Median CPI", data: horizonMedianHousingCpi, color: "#a78bfa", dash: "3 3", percent: false },
     ].filter((config) => config.data.length),
     [horizonHousingCpi, horizonMedianHousingCpi, horizonRentCpi],
   );
@@ -1272,7 +1272,7 @@ function AffordabilityChart({
         title={newHomeSales.length > 0 ? "Housing inflation layers and buyer demand" : "Housing inflation layers"}
         tooltipText={
           newHomeSales.length > 0
-            ? "Rent CPI, broad housing CPI, and a median housing inflation read are normalized 0-100 to compare direction and persistence. New home sales are overlaid to show whether buyer demand is absorbing or resisting the inflation backdrop."
+            ? "Rent CPI, broad housing CPI, and annualized all-item median CPI are normalized 0-100 to compare direction and persistence. Three-month average home sales are overlaid to show whether buyer demand is absorbing or resisting the inflation backdrop."
             : "Housing inflation lines are normalized 0-100 for directional comparison. Use this panel as context for persistence and breadth of housing inflation rather than as a standalone regime call."
         }
       />
@@ -1295,10 +1295,10 @@ function AffordabilityChart({
         )}
         {latestMedian != null && (
           <StatTile
-            label="Median Housing"
+            label="Median CPI"
             value={latestMedian.toFixed(1)}
             tone="text-violet-300"
-            detail="Median housing inflation read"
+            detail="All items · one-month annualized %"
           />
         )}
         {latestHomeSales != null ? (
@@ -1306,7 +1306,7 @@ function AffordabilityChart({
             label="Home Sales"
             value={`${latestHomeSales.toFixed(0)}K`}
             tone="text-stealth-100"
-            detail="New home sales, seasonally adjusted annual rate"
+            detail="New home sales · 3-month mean of monthly SAAR"
           />
         ) : rentHousingGap != null ? (
           <StatTile
@@ -1349,7 +1349,7 @@ function AffordabilityChart({
               {...tip}
               formatter={(value: number, name: string, props: { payload?: Record<string, number | null> }) => {
                 if (name === "apps_norm") {
-                  return [`${props.payload?.apps?.toFixed(0) ?? "—"}K`, "New Home Sales"];
+                  return [`${props.payload?.apps?.toFixed(0) ?? "—"}K`, "New Home Sales (3-month mean)"];
                 }
 
                 const source = activeConfigs.find((config) => `${config.key}_norm` === name);
@@ -1385,7 +1385,7 @@ function AffordabilityChart({
           <LegendPill key={config.key} color={config.color}>{config.label}</LegendPill>
         ))}
         {horizonNewHomeSales.length > 0 && (
-          <LegendPill color="#94a3b8">New Home Sales (normalized)</LegendPill>
+          <LegendPill color="#94a3b8">New Home Sales (3-month mean, normalized)</LegendPill>
         )}
       </div>
     </div>
@@ -1993,7 +1993,7 @@ export default function RealEstateDiagnostic() {
       {/* Sources footer */}
       <div className="flex items-center justify-end gap-2">
         <SupportingContextTooltip
-          text={`Listed real-estate proxies via Yahoo Finance. Mortgage rates, Treasury yields, HY OAS, housing supply, new home sales, rent CPI, housing CPI, median housing CPI, and shelter CPI via FRED. As of ${overview.as_of.slice(0, 16).replace("T", " ")} UTC.`}
+          text={`Listed real-estate proxies via Yahoo Finance. Mortgage rates, Treasury yields, HY OAS, housing supply, new home sales, rent CPI, housing CPI, all-item median CPI, and shelter CPI via FRED. As of ${overview.as_of.slice(0, 16).replace("T", " ")} UTC.`}
           align="end"
         >
           <LabelCaps className="mb-0">Sources</LabelCaps>

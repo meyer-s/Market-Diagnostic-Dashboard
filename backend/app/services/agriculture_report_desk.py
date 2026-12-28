@@ -298,11 +298,11 @@ REPORT_CATALOG: tuple[dict[str, Any], ...] = (
         "id": "cot",
         "name": "Commitments of Traders",
         "agency": "CFTC",
-        "cadence": "Weekly",
+        "cadence": "Twice weekly, subject to the CFTC calendar",
         "release_time": "15:30 ET",
         "coverage": "history_ready",
         "coverage_label": "Position history",
-        "description": "Tuesday futures positioning published Friday, including commercial and managed-money cohorts.",
+        "description": "Positions are dated as of the survey. Publication follows the CFTC release calendar, including holiday adjustments.",
         "source_url": "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm",
         "archive_url": "https://publicreporting.cftc.gov/Commitments-of-Traders/Legacy_All/srt6-5q2f",
     },
@@ -512,7 +512,7 @@ def _build_report_history_analysis(
         delta = latest_value - previous_value if previous_value is not None else None
         body = f"Noncommercial traders are {direction} {abs(latest_value):,.0f} contracts"
         body += f", with net positioning moving {delta:+,.0f} contracts from the prior report." if delta is not None else "."
-        basis = "Tuesday positions versus the previous CFTC report"
+        basis = "Positions as of the survey date versus the previous CFTC report"
 
     return {
         "chart_kind": chart_kind,
@@ -1455,6 +1455,36 @@ def _release_event(report_id: str, label: str, released: date, release_time: tim
     }
 
 
+# CFTC tentative schedule, checked 2026-12-28. Publication dates only.
+# https://www.cftc.gov/MarketReports/CommitmentsofTraders/ReleaseSchedule/index.htm
+_COT_PUBLICATION_DAYS = {
+    (2026, 12): (4, 11, 16, 18, 23, 30),
+    (2027, 1): (4, 6, 8, 13, 15, 20, 22, 27, 29),
+    (2027, 2): (3, 5, 10, 12, 17, 19, 24, 26),
+    (2027, 3): (3, 5, 10, 12, 17, 19, 24, 26, 31),
+    (2027, 4): (2, 7, 9, 14, 16, 21, 23, 28, 30),
+    (2027, 5): (5, 7, 12, 14, 19, 21, 26, 28),
+    (2027, 6): (2, 4, 9, 11, 16, 21, 23, 25, 30),
+    (2027, 7): (2, 7, 9, 14, 16, 21, 23, 28, 30),
+    (2027, 8): (4, 6, 11, 13, 18, 20, 25, 27),
+    (2027, 9): (1, 3, 8, 10, 15, 17, 22, 24, 29),
+    (2027, 10): (1, 6, 8, 13, 15, 20, 22, 27, 29),
+    (2027, 11): (3, 5, 10, 15, 17, 19, 24, 29),
+    (2027, 12): (1, 3, 8, 10, 15, 17, 22, 27, 29),
+}
+
+
+def _next_cot_publication(at: datetime) -> Optional[date]:
+    if at.date() < date(2026, 12, 1):
+        return _next_release_weekday(at, 4, time(15, 30))
+    for (year, month), days in _COT_PUBLICATION_DAYS.items():
+        for day in days:
+            candidate = datetime(year, month, day, 15, 30, tzinfo=EASTERN)
+            if candidate >= at:
+                return candidate.date()
+    return None
+
+
 def build_release_calendar(reference: date | datetime | None = None) -> list[dict[str, Any]]:
     if isinstance(reference, datetime):
         reference_at = reference.astimezone(EASTERN)
@@ -1473,7 +1503,10 @@ def build_release_calendar(reference: date | datetime | None = None) -> list[dic
         events.append(_release_event("crop_progress", "Crop Progress", crop_progress, time(16), "recurring"))
     events.append(_release_event("export_inspections", "Export Inspections", _next_release_weekday(reference_at, 0, time(11)), time(11), "recurring"))
     events.append(_release_event("export_sales", "Export Sales", _next_release_weekday(reference_at, 3, time(8, 30)), time(8, 30), "recurring"))
-    events.append(_release_event("cot", "Commitments of Traders", _next_release_weekday(reference_at, 4, time(15, 30)), time(15, 30), "recurring"))
+    cot = _next_cot_publication(reference_at)
+    if cot:
+        confidence = "recurring" if reference_date < date(2026, 12, 1) else "scheduled"
+        events.append(_release_event("cot", "Commitments of Traders", cot, time(15, 30), confidence))
 
     grain_stock_dates = [date(reference_date.year, 9, 30), date(reference_date.year + 1, 1, 12), date(reference_date.year + 1, 3, 31)]
     next_grain_stocks = next(item for item in grain_stock_dates if datetime.combine(item, time(12), tzinfo=EASTERN) >= reference_at)

@@ -538,9 +538,9 @@ export default function SystemBreakdown() {
             <div className="system-history-axis flex items-center gap-2 mt-4" aria-hidden="true">
               <div className="system-history-axis-spacer w-48"></div>
               <div className="system-history-axis-labels flex-1 flex justify-between text-xs text-stealth-400">
-                <span>1 year ago</span>
-                <span>6 months ago</span>
-                <span>Today</span>
+                <span>First observation</span>
+                <span>Equal spacing within each series</span>
+                <span>Latest observation</span>
               </div>
             </div>
             
@@ -791,7 +791,7 @@ export default function SystemBreakdown() {
                               <div>- <span className="text-blue-400">Credit Spread Stability (44%)</span>: HY OAS + IG OAS z-scores, inverted (narrow spreads = high score)</div>
                               <div>- <span className="text-blue-400">Yield Curve Stability (23%)</span>: 10Y-2Y, 10Y-3M, 30Y-5Y spreads, inverted (normal curve = high score)</div>
                               <div>- <span className="text-blue-400">Rates Momentum Stability (17%)</span>: 3-month ROC of 2Y and 10Y yields, inverted (stable rates = high score)</div>
-                              <div>- <span className="text-blue-400">Treasury Volatility Stability (16%)</span>: 20-day rolling std dev of DGS10, inverted (low vol = high score)</div>
+                              <div>- <span className="text-blue-400">Treasury Volatility Stability (16%)</span>: Std dev of 19 absolute yield changes over 20 DGS10 observations, inverted (low vol = high score)</div>
                             </div>
                           </div>
                           <div className="font-mono text-xs text-stealth-400 pt-2 border-t border-stealth-700">

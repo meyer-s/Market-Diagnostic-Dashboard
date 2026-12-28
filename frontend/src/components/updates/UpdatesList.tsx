@@ -103,7 +103,7 @@ export default function UpdatesList({
     <div className="surface-card min-w-0 overflow-hidden">
       <div className="border-b border-stealth-700 px-4 py-3">
         <Heading className="text-sm font-semibold text-stealth-100">{compact ? "History" : "Recent posts"}</Heading>
-        {!compact && <p className="mt-1 text-xs text-stealth-400">{posts.length} available</p>}
+        {!compact && <p className="mt-1 text-xs text-stealth-400">{posts.length} shown</p>}
       </div>
       <div
         ref={scrollRegionRef}

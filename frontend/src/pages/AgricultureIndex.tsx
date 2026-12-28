@@ -1,3 +1,4 @@
+import { parseTimestamp as parseApiTime } from "../utils/styleUtils";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -244,9 +245,9 @@ function getScoreTone(score: number): string {
 }
 
 function formatSnapshot(value: string): string {
-  const parsed = new Date(value);
+  const parsed = parseApiTime(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return parsed.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York" }) + " ET";
 }
 
 function formatCompositeMove(value: number | null | undefined): string {
@@ -392,7 +393,7 @@ export default function AgricultureIndex() {
             <div className="bg-stealth-950/45 px-4 py-3"><dt className="text-xs font-semibold text-stealth-400">Stability · 0–100</dt><dd className={`mt-1 text-lg font-semibold tabular-nums ${getScoreTone(overview.stability_score)}`}>{overview.stability_score.toFixed(1)}</dd></div>
             <div className="bg-stealth-950/45 px-4 py-3"><dt className="text-xs font-semibold text-stealth-400">5 days</dt><dd className="mt-1 text-lg font-semibold tabular-nums text-white">{formatCompositeMove(overview.composite.changes["5d"])}</dd></div>
             <div className="bg-stealth-950/45 px-4 py-3"><dt className="text-xs font-semibold text-stealth-400">20 days</dt><dd className="mt-1 text-lg font-semibold tabular-nums text-white">{formatCompositeMove(overview.composite.changes["20d"])}</dd></div>
-            <div className="bg-stealth-950/45 px-4 py-3"><dt className="text-xs font-semibold text-stealth-400">Coverage</dt><dd className="mt-1 text-sm font-semibold text-white">{overview.availability.available_symbol_count}/{overview.availability.total_configured_symbols} contracts · {overview.availability.available_group_count}/6 sectors</dd><dd className="mt-1 text-xs text-stealth-400">{formatSnapshot(overview.as_of)}</dd></div>
+            <div className="bg-stealth-950/45 px-4 py-3"><dt className="text-xs font-semibold text-stealth-400">Coverage</dt><dd className="mt-1 text-sm font-semibold text-white">{overview.availability.available_symbol_count}/{overview.availability.total_configured_symbols} inputs incl. equity proxies · {overview.availability.available_group_count}/6 sectors</dd><dd className="mt-1 text-xs text-stealth-400">{formatSnapshot(overview.as_of)}</dd></div>
           </dl>
           <div className="col-span-2 flex items-center bg-stealth-950/45 p-3 xl:col-span-1">
             <Link to="/agriculture/reports" className="field-button field-button-secondary min-h-11 w-full whitespace-nowrap xl:w-auto">Report impact</Link>

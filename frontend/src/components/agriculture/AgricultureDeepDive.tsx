@@ -1,3 +1,4 @@
+import { parseTimestamp as parseApiTime } from "../../utils/styleUtils";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import DataScroller from "../ui/DataScroller";
@@ -87,9 +88,9 @@ const USDA_CROP_PROGRESS_URL = "https://www.nass.usda.gov/Charts_and_Maps/Crop_P
 const NOAA_WEATHER_URL = "https://www.weather.gov/";
 
 function formatSnapshot(value: string): string {
-  const parsed = new Date(value);
+  const parsed = parseApiTime(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return parsed.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York" }) + " ET";
 }
 
 function formatSignedPercent(value: number | null | undefined, digits = 1): string {

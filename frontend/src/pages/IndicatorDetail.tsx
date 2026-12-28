@@ -1,3 +1,4 @@
+import { basisPoints, billions, observationHistory, observationLabel } from "../utils/indicatorDisplay";
 import React from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useApi } from "../hooks/useApi";
@@ -13,7 +14,7 @@ import type {
 } from "../features/indicatorDetail/types";
 import { processComponentData } from "../utils/chartDataUtils";
 import { prepareExtendedComponentData } from "../utils/indicatorDetailHelpers";
-import { formatDateTime } from "../utils/styleUtils";
+import { formatDateTime, parseTimestamp } from "../utils/styleUtils";
 import { CHART_ANIMATION, CHART_MARGIN, CHART_NEUTRAL } from "../utils/chartUtils";
 import { getFamilyColor, getMetricColor, statePalette } from "../theme/metricColors";
 import InfoTooltip from "../components/ui/InfoTooltip";
@@ -314,6 +315,7 @@ interface IndicatorDetailProps {
   forcedCode?: string;
 }
 
+
 const parseDateKeyUtc = (dateKey: string): number => {
   const [year, month, day] = dateKey.split("-").map((part) => parseInt(part, 10));
   if (!year || !month || !day) {
@@ -484,7 +486,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
   const getChartRange = () => {
     if (!history || history.length === 0) return { days: 365, label: "365 days" };
     
-    const latestDataDate = new Date(history[history.length - 1].timestamp);
+    const latestDataDate = parseTimestamp(history[history.length - 1].timestamp);
     const today = new Date();
     const daysStale = Math.floor((today.getTime() - latestDataDate.getTime()) / (1000 * 60 * 60 * 24));
     
@@ -1029,7 +1031,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
             const latestCpiEntry = getLatestComponentEntry(components, "cpi");
             const formatAsOf = (date?: string) =>
               date
-                ? new Date(date).toLocaleDateString("en-US", { month: "short", year: "numeric" })
+                ? new Date(date).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", year: "numeric" })
                 : "-";
             const isWaiting = (entryDate?: string) =>
               Boolean(latestDate && entryDate && entryDate < latestDate);
@@ -1297,7 +1299,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                 {latest.credit_spread_stress.stability_score.toFixed(1)}
               </div>
               <div className="text-xs text-stealth-500 mt-1">
-                HY {latest.credit_spread_stress.hy_oas.toFixed(0)} bps · IG {latest.credit_spread_stress.ig_oas.toFixed(0)} bps
+                HY {basisPoints(latest.credit_spread_stress.hy_oas)} bps · IG {basisPoints(latest.credit_spread_stress.ig_oas)} bps
               </div>
               <div className="text-xs text-stealth-500">
                 Weight {(latest.credit_spread_stress.weight * 100).toFixed(0)}% · Contrib {latest.credit_spread_stress.contribution.toFixed(1)}
@@ -1368,6 +1370,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                 data={bondStressAttributionData}
                 labelFormatter={(date) =>
                   new Date(date).toLocaleDateString(undefined, {
+                    timeZone: "UTC",
                     month: "short",
                     day: "numeric",
                   })
@@ -1708,7 +1711,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
             <div className="data-card">
               <div className="text-xs text-stealth-400 mb-1">Reverse Repo (RRP)</div>
               <div className="text-lg font-bold text-purple-400">
-                ${(liquidityComponents[liquidityComponents.length - 1].reverse_repo.value / 1000).toFixed(1)}B
+                ${billions(liquidityComponents[liquidityComponents.length - 1].reverse_repo.value)}B
               </div>
               <div className="text-xs text-stealth-500 mt-1">
                 Usage Level
@@ -1831,7 +1834,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
             <div className="data-card">
               <div className="text-xs text-stealth-400 mb-1">HY OAS (Credit)</div>
               <div className="text-lg font-bold text-red-400">
-                {analystAnxietyComponents[analystAnxietyComponents.length - 1].hy_oas.value.toFixed(0)} bps
+                {basisPoints(analystAnxietyComponents[analystAnxietyComponents.length - 1].hy_oas.value)} bps
               </div>
               <div className="text-xs text-stealth-500 mt-1">
                 Stability: {analystAnxietyComponents[analystAnxietyComponents.length - 1].hy_oas.stability_score.toFixed(1)}
@@ -1911,6 +1914,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                       scale="time"
                       tickFormatter={(v: number) =>
                         new Date(v).toLocaleDateString(undefined, {
+                          timeZone: "UTC",
                           month: "short",
                           year: "2-digit",
                         })
@@ -1936,7 +1940,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                       labelStyle={{ color: CHART_NEUTRAL.label, marginBottom: "8px" }}
                       formatter={(value: number) => value.toFixed(2)}
                       labelFormatter={(label: number) =>
-                        new Date(label).toLocaleDateString()
+                        formatDateUtc(Number(label))
                       }
                     />
                     <Line
@@ -2021,6 +2025,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                       scale="time"
                       tickFormatter={(v: number) =>
                         new Date(v).toLocaleDateString(undefined, {
+                          timeZone: "UTC",
                           month: "short",
                           year: "2-digit",
                         })
@@ -2046,7 +2051,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                       labelStyle={{ color: CHART_NEUTRAL.label, marginBottom: "8px" }}
                       formatter={(value: number) => value.toFixed(2)}
                       labelFormatter={(label: number) =>
-                        new Date(label).toLocaleDateString()
+                        formatDateUtc(Number(label))
                       }
                     />
                     <Line
@@ -2531,7 +2536,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
 
       {/* Stale Data Warning */}
       {meta?.latest && (() => {
-        const latestDate = new Date(meta.latest.timestamp);
+        const latestDate = parseTimestamp(meta.latest.timestamp);
         const now = new Date();
         const daysOld = Math.floor((now.getTime() - latestDate.getTime()) / (1000 * 60 * 60 * 24));
         const isStale = daysOld > 45;
@@ -2548,7 +2553,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
               <div>
                 <div className="text-yellow-400 font-semibold mb-1">Data May Be Delayed</div>
                 <div className="text-sm text-stealth-300">
-                  Latest data is from {latestDate.toLocaleDateString()} ({daysOld} days ago). 
+                  {observationLabel(apiCode, meta.latest.timestamp)} ({daysOld} days ago).
                   This indicator may be affected by the government shutdown or delayed reporting.
                   Data will update automatically when new releases become available.
                 </div>
@@ -2562,7 +2567,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
       {meta?.latest && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
           <div className="bg-stealth-800 border border-stealth-700 rounded-lg p-4">
-            <div className="text-sm text-stealth-400 mb-1">Current Value</div>
+            <div className="text-sm text-stealth-400 mb-1">{apiCode === "BOND_MARKET_STABILITY" ? "Current stress (100 − stability)" : "Current Value"}</div>
             <div className="text-2xl font-bold text-stealth-100">
               {meta.latest.raw_value.toFixed(2)}
             </div>
@@ -2582,7 +2587,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
               {meta.latest.state}
             </div>
             <div className="text-xs text-stealth-400 mt-2">
-              {formatDateTime(meta.latest.timestamp)}
+              {observationLabel(apiCode, meta.latest.timestamp)}
             </div>
           </div>
         </div>
@@ -2635,38 +2640,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
               daysBack.setDate(today.getDate() - chartRange.days);
               daysBack.setHours(0, 0, 0, 0);
               
-              const lastPoint = history[history.length - 1];
-              const lastDate = new Date(lastPoint.timestamp);
-              
-              const intermediatePoints = [];
-              const currentDate = new Date(lastDate);
-              currentDate.setMonth(currentDate.getMonth() + 1);
-              currentDate.setDate(1);
-              
-              while (currentDate <= today) {
-                intermediatePoints.push({
-                  ...lastPoint,
-                  timestamp: currentDate.toISOString(),
-                  timestampNum: currentDate.getTime()
-                });
-                currentDate.setMonth(currentDate.getMonth() + 1);
-              }
-              
-              if (intermediatePoints.length === 0 || intermediatePoints[intermediatePoints.length - 1].timestampNum < today.getTime()) {
-                intermediatePoints.push({
-                  ...lastPoint,
-                  timestamp: today.toISOString(),
-                  timestampNum: today.getTime()
-                });
-              }
-              
-              const chartData = [
-                ...history.map(item => ({
-                  ...item,
-                  timestampNum: new Date(item.timestamp).getTime()
-                })),
-                ...intermediatePoints
-              ].filter(item => item.timestampNum >= daysBack.getTime());
+              const chartData = observationHistory(history, daysBack.getTime());
               
               return (
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -2684,6 +2658,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                       scale="time"
                       tickFormatter={(v: number) =>
                         new Date(v).toLocaleDateString(undefined, {
+                          timeZone: "UTC",
                           month: "short",
                           day: "numeric",
                         })
@@ -2710,7 +2685,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                       itemStyle={{ color: CHART_NEUTRAL.text }}
                       formatter={(value: number) => [value.toFixed(2), "Value"]}
                       labelFormatter={(label: string | number) =>
-                        new Date(label).toLocaleDateString()
+                        formatDateUtc(Number(label))
                       }
                     />
                     <Line
@@ -2772,41 +2747,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
               daysBack.setDate(today.getDate() - chartRange.days);
               daysBack.setHours(0, 0, 0, 0);
               
-              // Get the last data point
-              const lastPoint = history[history.length - 1];
-              const lastDate = new Date(lastPoint.timestamp);
-              
-              // Create monthly points from last data to today
-              const intermediatePoints = [];
-              const currentDate = new Date(lastDate);
-              currentDate.setMonth(currentDate.getMonth() + 1);
-              currentDate.setDate(1);
-              
-              while (currentDate <= today) {
-                intermediatePoints.push({
-                  ...lastPoint,
-                  timestamp: currentDate.toISOString(),
-                  timestampNum: currentDate.getTime()
-                });
-                currentDate.setMonth(currentDate.getMonth() + 1);
-              }
-              
-              // Add today
-              if (intermediatePoints.length === 0 || intermediatePoints[intermediatePoints.length - 1].timestampNum < today.getTime()) {
-                intermediatePoints.push({
-                  ...lastPoint,
-                  timestamp: today.toISOString(),
-                  timestampNum: today.getTime()
-                });
-              }
-              
-              const baseData = [
-                ...history.map(item => ({
-                  ...item,
-                  timestampNum: new Date(item.timestamp).getTime()
-                })),
-                ...intermediatePoints
-              ].filter(item => item.timestampNum >= daysBack.getTime());
+              const baseData = observationHistory(history, daysBack.getTime());
 
               const publicSectorMap = new Map(
                 (muniSubsystem?.composite_history || [])
@@ -2838,6 +2779,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                       scale="time"
                     tickFormatter={(v: number) =>
                       new Date(v).toLocaleDateString(undefined, {
+                        timeZone: "UTC",
                         month: "short",
                         day: "numeric",
                       })
@@ -2873,7 +2815,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                         ];
                       }}
                       labelFormatter={(label: string | number) =>
-                        new Date(label).toLocaleDateString()
+                        formatDateUtc(Number(label))
                       }
                     />
                     <Legend
@@ -2935,7 +2877,7 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                   <tbody>
                     {history.slice(-24).reverse().map((point) => (
                       <tr key={point.timestamp} className="border-t border-stealth-700 text-stealth-200">
-                        <td className="px-3 py-2">{new Date(point.timestamp).toLocaleDateString()}</td>
+                        <td className="px-3 py-2">{observationLabel(apiCode, point.timestamp)}</td>
                         <td className="px-3 py-2 font-mono tabular-nums">{Number.isFinite(point.raw_value) ? point.raw_value.toFixed(2) : "—"}</td>
                         <td className="px-3 py-2 font-mono tabular-nums">{Number.isFinite(point.score) ? point.score.toFixed(1) : "—"}</td>
                         <td className="px-3 py-2">{point.state}</td>

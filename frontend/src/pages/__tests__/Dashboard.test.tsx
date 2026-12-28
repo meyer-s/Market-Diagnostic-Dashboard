@@ -148,7 +148,7 @@ describe("Dashboard", () => {
     expect(screen.getByText("Live Treasury Curve Widgets")).not.toBeNull();
     expect(screen.getByText("Real Economy Snapshot Widgets")).not.toBeNull();
     expect(screen.getByRole("heading", { level: 2, name: "What is moving the read" })).not.toBeNull();
-    expect(screen.getByText("4 active indicators")).not.toBeNull();
+    expect(screen.getByText("4 visible indicators")).not.toBeNull();
     expect(screen.queryByText("REAL_ESTATE_STABILITY:38")).toBeNull();
     expect(screen.queryByText("AGRICULTURE_STABILITY:43")).toBeNull();
     expect(screen.queryByText("ENERGY_STABILITY:76")).toBeNull();

@@ -365,7 +365,7 @@ const MarketMap = () => {
           <p className="page-kicker">Market breadth</p>
           <h1 className="page-title">Market Map</h1>
           <p className="page-subtitle">
-            S&P 500 sector performance - bubble size represents trading volume
+            Sector basket · diameter scales to each sector’s highest volume, with an 18px minimum
           </p>
         </div>
         
@@ -420,18 +420,18 @@ const MarketMap = () => {
           <div className="flex flex-wrap gap-2 text-xs">
             <span className="page-badge">{stocksWithSector.length} symbols</span>
             <span className="page-badge">{data.sectors.length} sectors</span>
-            {lastUpdated && <span className="page-badge">Updated {lastUpdated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
+            {lastUpdated && <span className="page-badge">Loaded {lastUpdated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>}
           </div>
         </div>
       </section>
 
       {/* =================================================================
           INTRADAY MAJOR INDICES CHART
-          Shows 5-minute interval price action for SPY, DJI, RTY across last 5 trading days
+          Shows 5-minute interval changes from the session open for SPY, ^DJI, ^RUT across last 5 trading days
           ================================================================= */}
       <section id="market-map-intraday" className="primary-card scroll-mt-32 p-3 md:p-6" aria-labelledby="market-map-intraday-title">
         <h2 id="market-map-intraday-title" className="text-base md:text-lg font-semibold text-stealth-200 mb-2">Major Indices Intraday (5 min)</h2>
-        <p className="text-stealth-400 text-xs mb-3 md:mb-4">SPY (S&P 500), DJI (Dow Jones), RTY (Russell 2000)</p>
+        <p className="text-stealth-400 text-xs mb-3 md:mb-4">SPY (S&P 500 ETF), ^DJI (Dow Jones), ^RUT (Russell 2000 cash index)</p>
         <div className="h-48 sm:h-64">
           {intradaySeriesAligned.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -465,7 +465,7 @@ const MarketMap = () => {
                   labelFormatter={(timestamp: string) => formatDateTimeWithWeekday(timestamp)}
                   formatter={(value: number, name: string) => {
                     const indexNames: Record<string, string> = {
-                      'SPY': 'S&P 500',
+                      'SPY': 'SPY ETF',
                       'DJI': 'Dow Jones',
                       'RTY': 'Russell 2000'
                     };
@@ -525,7 +525,7 @@ const MarketMap = () => {
                 <Line
                   type="monotone"
                   dataKey="RTY"
-                  name="RTY"
+                  name="^RUT"
                   stroke={getFamilyColor("financials")}
                   strokeWidth={2}
                   dot={false}
@@ -568,7 +568,7 @@ const MarketMap = () => {
               <thead className="bg-stealth-900 text-stealth-300">
                 <tr>
                   <th scope="col" className="px-3 py-2">Time</th>
-                  <th scope="col" className="px-3 py-2">S&amp;P 500</th>
+                  <th scope="col" className="px-3 py-2">SPY ETF</th>
                   <th scope="col" className="px-3 py-2">Dow Jones</th>
                   <th scope="col" className="px-3 py-2">Russell 2000</th>
                 </tr>
@@ -680,7 +680,7 @@ const MarketMap = () => {
                             {/* Data point circles - only show final point colored */}
                             <circle cx="50" cy={sparkPoints[3]} r="1.5" fill={trendUp ? statePalette.green : trendDown ? statePalette.red : statePalette.neutral} />
                           </svg>
-                          <div className="text-xs text-stealth-500">T + 12M</div>
+                          <div className="text-xs text-stealth-500">Day return ×10 + 50 · trailing scores 3/6/12M</div>
                         </div>
                       );
                     })()}
@@ -699,7 +699,7 @@ const MarketMap = () => {
                 {/* Vertical Column Chart */}
                 <div className="relative" style={{ height: '260px' }}>
                   {/* Y-axis scale */}
-                  <div className="absolute left-2 top-0 bottom-0 flex flex-col justify-between py-3 text-xs text-stealth-400">
+                  <div className="absolute left-2 top-4 bottom-4 flex flex-col justify-between text-xs text-stealth-400">
                     {gridLines.map((pct) => (
                       <div 
                         key={pct} 
@@ -782,7 +782,7 @@ const MarketMap = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             tabIndex={-1}
-                            aria-label={`${stock.ticker}: ${stock.pct_change >= 0 ? "up" : "down"} ${Math.abs(stock.pct_change).toFixed(2)} percent at $${stock.price.toFixed(2)}. Open quote in a new tab.`}
+                            aria-label={`${stock.ticker}: ${stock.pct_change === 0 ? "flat" : stock.pct_change > 0 ? "up" : "down"} ${Math.abs(stock.pct_change).toFixed(2)} percent at $${stock.price.toFixed(2)}. Open quote in a new tab.`}
                             className="group absolute flex items-center justify-center rounded-full transition-transform hover:z-50 hover:scale-125 focus-visible:z-50 focus-visible:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:ring-offset-2 focus-visible:ring-offset-stealth-900 before:absolute before:-inset-2 before:content-['']"
                             style={{
                               width: `${size}px`,
@@ -804,7 +804,7 @@ const MarketMap = () => {
                             <div aria-hidden="true" className="pointer-events-none absolute bottom-full z-50 mb-2 hidden whitespace-nowrap rounded border border-stealth-600 bg-stealth-900 px-3 py-2 text-xs shadow-xl group-hover:block group-focus-visible:block">
                               <div className="text-stealth-100 font-bold">{stock.ticker}</div>
                               <div className={`font-semibold ${stock.pct_change >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                {stock.pct_change >= 0 ? '+' : ''}{stock.pct_change.toFixed(2)}%
+                                {stock.pct_change > 0 ? '+' : ''}{stock.pct_change.toFixed(2)}%
                               </div>
                               <div className="mt-1 text-xs text-stealth-400">
                                 ${stock.price.toFixed(2)}
@@ -865,7 +865,7 @@ const MarketMap = () => {
                     </th>
                     <td className="px-3 py-2">{stock.sector}</td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums">${stock.price.toFixed(2)}</td>
-                    <td className={`px-3 py-2 text-right font-mono tabular-nums ${stock.pct_change >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{stock.pct_change >= 0 ? "+" : ""}{stock.pct_change.toFixed(2)}%</td>
+                    <td className={`px-3 py-2 text-right font-mono tabular-nums ${stock.pct_change >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{stock.pct_change > 0 ? "+" : ""}{stock.pct_change.toFixed(2)}%</td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums">{stock.volume.toLocaleString()}</td>
                   </tr>
                 ))}

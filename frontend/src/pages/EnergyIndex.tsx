@@ -1,3 +1,4 @@
+import { priorSpot } from "../utils/energyDates";
 import { useMemo, useState } from "react";
 import {
   Bar,
@@ -599,16 +600,8 @@ function RetailPricesChart({
     dieselData.forEach((p) => { dieselMap[p.date] = p.value; });
 
     const rows = gasData.map((g) => {
-      let wti = spotMap[g.date];
-      if (!wti) {
-        for (let d = 1; d <= 7; d++) {
-          const a = new Date(g.date); a.setDate(a.getDate() + d);
-          const b = new Date(g.date); b.setDate(b.getDate() - d);
-          wti = spotMap[a.toISOString().slice(0, 10)] ?? spotMap[b.toISOString().slice(0, 10)];
-          if (wti) break;
-        }
-      }
-      if (!wti) return null;
+      const wti = priorSpot(spotMap, g.date);
+      if (wti == null) return null;
       const wti_gal = wti / 42;
       const retail  = g.value;
       const diesel  = dieselMap[g.date] ?? null;
@@ -647,16 +640,8 @@ function RetailPricesChart({
     spotData.forEach((p) => { spotMap[p.date] = p.value; });
 
     const rows = gasData.map((g) => {
-      let price = spotMap[g.date];
-      if (!price) {
-        for (let d = 1; d <= 4; d++) {
-          const a = new Date(g.date); a.setDate(a.getDate() + d);
-          const b = new Date(g.date); b.setDate(b.getDate() - d);
-          price = spotMap[a.toISOString().slice(0, 10)] ?? spotMap[b.toISOString().slice(0, 10)];
-          if (price) break;
-        }
-      }
-      return price ? { date: g.date, spot: price, retail: g.value } : null;
+      const price = priorSpot(spotMap, g.date);
+      return price != null ? { date: g.date, spot: price, retail: g.value } : null;
     }).filter(Boolean) as Array<{ date: string; spot: number; retail: number }>;
 
     if (rows.length < 5) return [];
@@ -683,13 +668,13 @@ function RetailPricesChart({
   return (
     <div className={`${surfaceClassName} self-start p-3 sm:p-4`}>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <CardHeader kicker="Futures → Pump: Refining Spread" title="Refining spread momentum" tooltipText="MACD-style view of the retail gasoline wedge versus WTI. Positive histogram means pump margin pressure is accelerating; negative means it is fading. The raw spread line stays in the background as context rather than the primary message." />
+        <CardHeader kicker="Futures → Pump: Refining Spread" title="Refining spread momentum" tooltipText="MACD-style view of the conventional regular gasoline wedge versus WTI. Positive histogram means pump margin pressure is accelerating; negative means it is fading. The raw spread line stays in the background as context rather than the primary message." />
         <MetaPill tone={momentumTone}>{momentumLabel}</MetaPill>
       </div>
 
       <div className="mb-4 grid gap-3 md:grid-cols-4">
         <StatTile label="WTI / gal" value={<span className="font-mono">${latest.wti_gal.toFixed(3)}</span>} tone="text-orange-300" detail="Crude input cost" />
-        <StatTile label="Regular Gas" value={<span className="font-mono">${latest.retail.toFixed(3)}</span>} tone="text-amber-300" detail="Retail pump price" />
+        <StatTile label="Conventional Regular" value={<span className="font-mono">${latest.retail.toFixed(3)}</span>} tone="text-amber-300" detail="Retail pump price" />
         <StatTile label="Spread" value={<span className="font-mono">${latest.spread.toFixed(3)}</span>} tone={momentumTone} detail={`26w baseline ${money(latest.spread_signal, 3)}`} />
         <StatTile label="Histogram" value={<span className="font-mono">{fmt(latest.histogram, 3)}</span>} tone={momentumTone} detail="Margin acceleration" />
       </div>
@@ -740,14 +725,14 @@ function RetailPricesChart({
             </div>
             <div className="flex flex-wrap gap-2">
               <LegendPill color="#f97316">WTI Crude</LegendPill>
-              <LegendPill color="#fbbf24">Retail Gasoline</LegendPill>
+              <LegendPill color="#fbbf24">Conventional Regular</LegendPill>
             </div>
           </div>
           <div className="h-28">
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <LineChart
                 accessibilityLayer
-                aria-label="Indexed retail gasoline and WTI pass-through history"
+                aria-label="Indexed conventional regular gasoline and WTI pass-through history"
                 data={indexedPassThrough}
                 margin={CHART_MARGIN}
               >
@@ -1310,12 +1295,12 @@ function GenerationMixPanel({ mix }: { mix: GenerationMix }) {
   return (
     <div className="surface-card self-start p-3 sm:p-4">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <CardHeader kicker="US Electricity Generation Mix (Annual)" title={`Latest full year: ${latest_year}`} description="Authoritative EIA annual generation mix, grouped into fossil, renewable, and nuclear blocks." />
+        <CardHeader kicker="US Electricity Generation Mix (Annual)" title={`Complete year: ${latest_year}`} description="Shares of the eight listed sources, grouped into fossil, renewable and nuclear." />
         <MetaPill tone="text-stealth-300">{source}</MetaPill>
       </div>
       {fallback_used && (
         <div className="mb-3 rounded-lg border border-amber-400/20 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300">
-          Live EIA feed unavailable — showing pinned 2023 fallback values.
+          Complete live year unavailable — showing {latest_year} EIA annual figures.
         </div>
       )}
 
@@ -1522,7 +1507,7 @@ function EnergyMethodologyPanel() {
 
         <Section id="macd" title="MACD Refining Spread">
           <p>
-            The refining spread is the difference between the retail gasoline price (FRED weekly series) and WTI
+            The refining spread is the difference between the conventional regular gasoline price (FRED weekly series) and WTI
             crude expressed per gallon (spot ÷ 42). This spread represents the combined refining, transport, and
             marketing margin passed through to consumers.
           </p>
@@ -1587,7 +1572,7 @@ function EnergyMethodologyPanel() {
           <p>
             Annual U.S. electricity generation shares are sourced from the EIA v2 API (electric-power-operational-data).
             Data is broken into coal, natural gas, nuclear, petroleum, hydro, wind, solar, and geothermal.
-            Percentages are computed as each fuel's share of total annual generation for the latest complete year.
+            Percentages are computed as each fuel's share of generation from these eight fuels for one complete year.
           </p>
           <p className="text-xs text-stealth-400">
             If the live EIA feed is unavailable, the panel falls back to pinned 2023 values and shows a notice.
@@ -1598,7 +1583,7 @@ function EnergyMethodologyPanel() {
         <Section id="sources" title="Data Sources">
           <ul className="space-y-1.5 text-xs">
             <li><span className="text-stealth-200 font-medium">Yahoo Finance:</span> All futures (CL, BZ, NG, RB, HO, EH=F, ZL=F) and ETFs (XLE, ICLN, TAN, FAN, PHO)</li>
-            <li><span className="text-stealth-200 font-medium">FRED (St. Louis Fed):</span> Retail gasoline, retail diesel, WTI spot, natural gas spot, crude oil inventories</li>
+            <li><span className="text-stealth-200 font-medium">FRED (St. Louis Fed):</span> Conventional regular gasoline, retail diesel, WTI spot, natural gas spot, crude oil inventories</li>
             <li><span className="text-stealth-200 font-medium">EIA v2 API:</span> Annual electric power generation by fuel type</li>
           </ul>
           <p className="text-xs text-stealth-400 mt-1">

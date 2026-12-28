@@ -35,7 +35,7 @@ const WEEKDAY_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
-const parseTimestamp = (dateInput: string | Date): Date => {
+export const parseTimestamp = (dateInput: string | Date): Date => {
   if (dateInput instanceof Date) {
     return dateInput;
   }

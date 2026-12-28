@@ -118,8 +118,16 @@ describe("site-polish route contracts", () => {
 
   it("keeps Market News filters and pagination in the URL while bounding the first view", async () => {
     useApiMock.mockImplementation((endpoint: string) => {
-      if (endpoint.startsWith("/news?")) {
-        return { data: newsArticles, loading: false, error: null, refetch: vi.fn() };
+      if (endpoint.startsWith("/news/archive?")) {
+        const args = new URL(endpoint, "https://example.com").searchParams;
+        const page = Number(args.get("page"));
+        expect(args.get("hours")).toBe("24");
+        expect(args.get("sort")).toBe("oldest");
+        const articles = newsArticles.slice((page - 1) * 12, page * 12);
+        return {
+          data: { articles, requested_page: page, page, page_size: 12, total: 25, configured: 2, symbols: ["AAPL"] },
+          loading: false, error: null, refetch: vi.fn(),
+        };
       }
       if (endpoint === "/news/tickers") {
         return {
@@ -146,6 +154,7 @@ describe("site-polish route contracts", () => {
 
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 1, name: "Market News" })).not.toBeNull();
+    expect(screen.getByText("2 tracked · 1 with headlines")).toBeTruthy();
     expect(screen.getByText("Showing 13–24 of 25 headlines")).not.toBeNull();
     expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(12);
     expect(screen.getByRole("button", { name: "24h" }).getAttribute("aria-pressed")).toBe("true");
@@ -190,9 +199,27 @@ describe("site-polish route contracts", () => {
     expect(screen.getByText("Showing 1–12 of 25 headlines")).not.toBeNull();
   });
 
+  it("keeps the requested archive URL when the previous response is retained", () => {
+    useApiMock.mockImplementation((endpoint: string) => ({
+      data: endpoint.startsWith("/news/archive?")
+        ? { requested_page: 1, page: 1, page_size: 12, total: 25, configured: 1, symbols: ["AAPL"], articles: newsArticles.slice(0, 12) }
+        : null,
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    }));
+    render(
+      <MemoryRouter initialEntries={["/news?page=2"]}>
+        <MarketNews />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("location-search").textContent).toBe("?page=2");
+  });
+
   it("preserves a shared Market News page while articles are still loading", async () => {
     useApiMock.mockImplementation((endpoint: string) => {
-      if (endpoint.startsWith("/news?")) {
+      if (endpoint.startsWith("/news/archive?")) {
         return { data: null, loading: true, error: null, refetch: vi.fn() };
       }
       if (endpoint === "/news/tickers") {
@@ -210,6 +237,7 @@ describe("site-polish route contracts", () => {
 
     expect(screen.getByTestId("location-search").textContent).toBe("?page=2");
     expect(screen.getByText("Loading cached headlines…")).not.toBeNull();
+    expect(screen.queryByText("No matching headlines")).toBeNull();
   });
 
   it("labels breadth selection and provides a readable equivalent for each chart", async () => {

@@ -62,7 +62,7 @@ export default function Dashboard() {
       <div className="dashboard-masthead flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="dashboard-masthead-copy flex flex-col">
           <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">Dashboard</h1>
-          {indicators && <p className="mt-1 text-xs text-stealth-300">{activeIndicators.length} active indicators</p>}
+          {indicators && <p className="mt-1 text-xs text-stealth-300">{activeIndicators.length} visible indicators</p>}
         </div>
 
         <div className="dashboard-command-dock flex flex-wrap items-center gap-2">

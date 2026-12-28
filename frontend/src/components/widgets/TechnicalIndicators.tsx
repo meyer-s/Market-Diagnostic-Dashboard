@@ -1,3 +1,4 @@
+import { intervalCoverage } from "../../utils/intradayCoverage";
 /**
  * Technical Indicators Component
  * 
@@ -421,6 +422,7 @@ function TechnicalIndicatorsComponent({
   const shortViewCloses = isShortView ? unifiedChartData.map((point) => point.close) : [];
   const dailyIndicators = new Map(candles.map(candle => [candle.date, candle]));
   const usesIntradayCandles = isShortView && candleBasis === "2h" && intradayHistory2h.length > 0;
+  const coverage = usesIntradayCandles ? intervalCoverage(dailyPriceHistory, intradayHistory2h) : "";
   const fallback50 = calcEmaSeries(shortViewCloses, 50);
   const fallback200 = calcEmaSeries(shortViewCloses, 200);
   const ema50Series = isShortView ? unifiedChartData.map((point, index) => usesIntradayCandles ? fallback50[index] : dailyIndicators.get(point.x)?.ema50 ?? fallback50[index]) : [];
@@ -721,7 +723,7 @@ function TechnicalIndicatorsComponent({
             <button type="button" aria-pressed={!usesIntradayCandles} onClick={() => setCandleBasis("daily")} className="page-badge min-h-11">Daily</button>
             {intradayHistory2h.length > 0 && <button type="button" aria-pressed={usesIntradayCandles} onClick={() => setCandleBasis("2h")} className="page-badge min-h-11">2H</button>}
           </div>
-          <span>{candleIntervalLabel}. {unifiedChartData.length} available bars. RSI, MACD, volume and headline averages use daily bars.</span>
+          <span>{candleIntervalLabel}. {unifiedChartData.length} available bars.{coverage} RSI, MACD, volume and headline averages use daily bars.</span>
         </div>}
         <DataScroller
           label="Price history chart"

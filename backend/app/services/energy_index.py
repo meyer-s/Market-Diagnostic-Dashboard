@@ -117,17 +117,20 @@ EIA_GENERATION_FUELS: Dict[str, str] = {
     "geothermal": "GEO",
 }
 
-# 2023 EIA Annual Energy Review fallback values (thousand MWh)
-# Used when FRED series are unavailable / key not configured
-GENERATION_MIX_FALLBACK_2023: Dict[str, float] = {
-    "coal":       756_825,
-    "nat_gas":  1_783_650,
-    "nuclear":    775_395,
-    "hydro":      244_720,
-    "wind":       425_140,
-    "solar":      238_080,
-    "petroleum":   23_180,
-    "geothermal":  16_820,
+# EIA Electric Power Annual 2025, Tables 3.1.A and 3.1.B, thousand MWh.
+# https://www.eia.gov/electricity/annual/table.php?t=epa_03_01_a.html
+# https://www.eia.gov/electricity/annual/table.php?t=epa_03_01_b.html
+# Includes small-scale solar and both petroleum liquids and coke.
+GENERATION_FALLBACK_YEAR = 2025
+GENERATION_MIX_FALLBACK = {
+    "coal": 734_928,
+    "nat_gas": 1_811_004,
+    "nuclear": 785_304,
+    "hydro": 241_303,
+    "wind": 461_577,
+    "solar": 393_343,
+    "petroleum": 14_551 + 4_694,
+    "geothermal": 15_628,
 }
 
 
@@ -394,7 +397,7 @@ def fetch_generation_mix() -> Dict[str, Any]:
 
     Returns annual generation by fuel type (thousand MWh) for recent full
     years, plus a summary of the latest complete year. Falls back to static
-    2023 EIA data only if the live EIA query is unavailable.
+    EIA data when no equally recent complete year is available.
     """
     now = datetime.utcnow()
     with _MIX_CACHE_LOCK:
@@ -412,16 +415,22 @@ def fetch_generation_mix() -> Dict[str, Any]:
     except Exception:
         series_data = {}
 
-    if not series_data:
-        fallback_used = True
-
-    # Fill missing fuels with fallback
-    for fuel, fallback_val in GENERATION_MIX_FALLBACK_2023.items():
-        if fuel not in series_data or not series_data[fuel]:
-            series_data[fuel] = [{"year": 2023, "value": fallback_val}]
-            fallback_used = True
-
-    latest_year = max(rows[-1]["year"] for rows in series_data.values() if rows)
+    # A partial provider year must never become a smaller denominator.
+    complete = set.intersection(*(
+        {row["year"] for row in series_data.get(fuel, []) if row.get("value") is not None}
+        for fuel in GENERATION_MIX_FALLBACK
+    ))
+    latest_year = max(complete, default=0)
+    fallback_used = latest_year < GENERATION_FALLBACK_YEAR
+    if fallback_used:
+        latest_year = GENERATION_FALLBACK_YEAR
+    series_data = {
+        fuel: [row for row in series_data.get(fuel, []) if row["year"] in complete]
+        for fuel in GENERATION_MIX_FALLBACK
+    }
+    if fallback_used:
+        for fuel, value in GENERATION_MIX_FALLBACK.items():
+            series_data[fuel].append({"year": latest_year, "value": value})
 
     # Build most-recent-year snapshot
     latest_by_fuel: Dict[str, float] = {}
@@ -448,7 +457,7 @@ def fetch_generation_mix() -> Dict[str, Any]:
     data = {
         "as_of": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "latest_year": latest_year,
-        "source": "EIA v2 electric-power-operational-data",
+        "source": "EIA Electric Power Annual 3.1.A/B" if fallback_used else "EIA v2 electric-power-operational-data",
         "fallback_used": fallback_used,
         "series": series_data,
         "latest_by_fuel": latest_by_fuel,
@@ -743,7 +752,7 @@ def _regime_summary(
         direction = "higher" if ng_20d > 0 else "lower"
         parts.append(f"Natural gas is {direction} {abs(ng_20d):.1f}% over the same window.")
     if gas_latest is not None:
-        parts.append(f"Retail regular gasoline averages ${gas_latest:.2f}/gal nationally.")
+        parts.append(f"U.S. conventional regular gasoline averages ${gas_latest:.2f}/gal.")
     if inv_latest is not None:
         parts.append(f"US crude inventories stand at {inv_latest:.0f} million barrels.")
     if biofuel_20d is not None:

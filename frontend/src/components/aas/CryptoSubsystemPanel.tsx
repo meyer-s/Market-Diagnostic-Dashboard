@@ -89,7 +89,7 @@ export function CryptoSubsystemPanel({
               )}
             </div>
             <div className="mt-3">
-              <div className="text-xs text-stealth-400 mb-1">52w trend (raw + smoothed)</div>
+              <div className="text-xs text-stealth-400 mb-1">52w trend ({trendBasis(rawHistory[component.name], smoothedHistory[component.name])})</div>
               <div className="h-14">
                 {(() => {
                   const rawSeries = rawHistory[component.name] || [];
@@ -108,11 +108,12 @@ export function CryptoSubsystemPanel({
 
                   const rawMap = new Map(rawSeries.map(entry => [entry.date, entry.value]));
                   const smoothMap = new Map(smoothSeries.map(entry => [entry.date, entry.value]));
-                  const baseSeries = smoothSeries.length ? smoothSeries : rawSeries;
+                  const hasSmooth = smoothSeries.some(point => Number.isFinite(point.value));
+                  const baseSeries = hasSmooth ? smoothSeries : rawSeries;
                   const chartData = baseSeries.map(entry => ({
                     date: entry.date,
                     raw: rawMap.get(entry.date) ?? null,
-                    smooth: smoothMap.get(entry.date) ?? null,
+                    ...(hasSmooth ? { smooth: smoothMap.get(entry.date) ?? null } : {}),
                   }));
 
                   const rawColor = getFamilyColor("crypto", "muted");
@@ -122,7 +123,7 @@ export function CryptoSubsystemPanel({
                     <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                       <LineChart
                         accessibilityLayer
-                        aria-label={`${component.name} 52-week raw and smoothed trend`}
+                        aria-label={`${component.name} 52-week ${trendBasis(rawSeries, smoothSeries)} trend`}
                         data={chartData}
                       >
                         <YAxis type="number" domain={[domainMin, domainMax]} hide />
@@ -135,14 +136,16 @@ export function CryptoSubsystemPanel({
                           dot={false}
                           connectNulls
                         />
-                        <Line
-                          type={isStepped ? "stepAfter" : "monotone"}
-                          dataKey="smooth"
-                          stroke={smoothColor}
-                          strokeWidth={2}
-                          dot={false}
-                          connectNulls
-                        />
+                        {hasSmooth && (
+                          <Line
+                            type={isStepped ? "stepAfter" : "monotone"}
+                            dataKey="smooth"
+                            stroke={smoothColor}
+                            strokeWidth={2}
+                            dot={false}
+                            connectNulls
+                          />
+                        )}
                       </LineChart>
                     </ResponsiveContainer>
                   );
@@ -169,4 +172,11 @@ export function CryptoSubsystemPanel({
       </div>
     </div>
   );
+}
+
+export function trendBasis(raw: { value: number | null }[] = [], smooth: { value: number | null }[] = []) {
+  const names = [];
+  if (raw.some(p => Number.isFinite(p.value))) names.push("raw");
+  if (smooth.some(p => Number.isFinite(p.value))) names.push("smoothed");
+  return names.join(" and ") || "unavailable";
 }

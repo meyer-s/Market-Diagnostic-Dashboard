@@ -1,3 +1,4 @@
+import { parseTimestamp as parseApiTime } from "../../utils/styleUtils";
 import type { UpdateStatus } from "../../types/updates";
 
 export const UPDATE_STATUS_STYLES: Record<
@@ -25,7 +26,7 @@ export const UPDATE_STATUS_STYLES: Record<
 };
 
 export const formatUpdateDate = (value: string): string =>
-  new Date(value).toLocaleDateString("en-US", {
+  parseApiTime(value).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     timeZone: "UTC",

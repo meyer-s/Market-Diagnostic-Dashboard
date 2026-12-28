@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import LiveNewsSection from "../components/news/LiveNewsSection";
 import WsbDiscussion from "../components/news/WsbDiscussion";
@@ -134,11 +134,18 @@ export default function MarketNews() {
     [searchParams, setSearchParams],
   );
 
-  const {
-    data: articles,
-    loading,
-    error,
-  } = useApi<NewsArticle[]>(`/news?hours=${hours}&limit=200`);
+  const params = new URLSearchParams({ hours: String(hours), page: String(requestedPage), sort: sortOrder });
+  if (requestedTicker !== "ALL") params.set("symbol", requestedTicker);
+  const { data: archive, loading, error } = useApi<{
+    articles: NewsArticle[];
+    symbols: string[];
+    configured: number;
+    requested_page: number;
+    page: number;
+    page_size: number;
+    total: number;
+  }>(`/news/archive?${params}`);
+  const articles = archive?.articles;
 
   const {
     data: tickerData,
@@ -161,52 +168,22 @@ export default function MarketNews() {
   }, [draftInitialized, selectedPreset, tickerData]);
 
   const presetOptions = presetData?.presets ?? [];
-  const availableTickers = useMemo(
-    () => Array.from(new Set((articles ?? []).map((article) => article.symbol))).sort(),
-    [articles],
-  );
-  const selectedTicker =
-    requestedTicker === "ALL" || availableTickers.includes(requestedTicker)
-      ? requestedTicker
-      : "ALL";
+  const availableTickers = archive?.symbols ?? [];
+  const selectedTicker = requestedTicker;
+  const totalResults = archive?.total ?? 0;
+  const pageSize = archive?.page_size ?? PAGE_SIZE;
+  const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
+  const currentPage = archive?.page ?? requestedPage;
+  const pageStart = totalResults === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+  const pageEnd = Math.min(currentPage * pageSize, totalResults);
+  const visibleArticles = articles ?? [];
 
   useEffect(() => {
-    if (
-      articles &&
-      requestedTicker !== "ALL" &&
-      !availableTickers.includes(requestedTicker)
-    ) {
-      updateView({ ticker: null, page: null });
-    }
-  }, [articles, availableTickers, requestedTicker, updateView]);
-
-  const filteredAndSortedArticles = useMemo(() => {
-    const filtered =
-      selectedTicker === "ALL"
-        ? [...(articles ?? [])]
-        : (articles ?? []).filter((article) => article.symbol === selectedTicker);
-    return filtered.sort((left, right) => {
-      const delta =
-        new Date(right.published_at).getTime() - new Date(left.published_at).getTime();
-      return sortOrder === "newest" ? delta : -delta;
-    });
-  }, [articles, selectedTicker, sortOrder]);
-
-  const totalResults = filteredAndSortedArticles.length;
-  const totalPages = Math.max(1, Math.ceil(totalResults / PAGE_SIZE));
-  const currentPage = Math.min(requestedPage, totalPages);
-  const pageStart = totalResults === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
-  const pageEnd = Math.min(currentPage * PAGE_SIZE, totalResults);
-  const visibleArticles = filteredAndSortedArticles.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
-  );
-
-  useEffect(() => {
-    if (!loading && articles && requestedPage !== currentPage) {
+    // useApi retains the preceding response while a new page is loading.
+    if (!loading && !error && archive?.requested_page === requestedPage && requestedPage !== currentPage) {
       updateView({ page: currentPage === 1 ? null : String(currentPage) });
     }
-  }, [articles, currentPage, loading, requestedPage, updateView]);
+  }, [archive, currentPage, error, loading, requestedPage, updateView]);
 
   const handlePresetChange = (event: ChangeEvent<HTMLSelectElement>) => {
     const nextPreset = event.target.value;
@@ -306,13 +283,13 @@ export default function MarketNews() {
             Cached Seeking Alpha headlines for the configured market watchlist.
           </p>
           <div className="page-meta">
-            <span className="page-badge">{availableTickers.length} tracked symbols</span>
+            <span className="page-badge">{archive?.configured ?? "—"} tracked · {archive ? availableTickers.length : "—"} with headlines</span>
             <span className="page-badge">
               Window{" "}
               {HOURS_OPTIONS.find((option) => option.value === hours)?.shortLabel ??
                 `${hours}h`}
             </span>
-            <span className="page-badge">12 headlines per page</span>
+            <span className="page-badge">{pageSize} headlines per page</span>
           </div>
         </div>
 
@@ -356,6 +333,7 @@ export default function MarketNews() {
               className="min-h-11 w-full rounded-xl border border-stealth-700 bg-stealth-900 px-3 text-sm text-stealth-100 focus:border-stealth-400 focus:outline-none"
             >
               <option value="ALL">All tracked tickers</option>
+              {selectedTicker !== "ALL" && !availableTickers.includes(selectedTicker) && <option value={selectedTicker}>{selectedTicker}</option>}
               {availableTickers.map((ticker) => (
                 <option key={ticker} value={ticker}>
                   {ticker}
@@ -487,7 +465,7 @@ export default function MarketNews() {
               Headlines
             </h2>
             <p className="mt-1 text-sm text-stealth-300" aria-live="polite">
-              {totalResults === 0
+              {!archive ? "—" : totalResults === 0
                 ? "No matching headlines"
                 : `Showing ${pageStart}–${pageEnd} of ${totalResults} headlines`}
             </p>

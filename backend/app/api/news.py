@@ -2,9 +2,9 @@
 Market News API Endpoints
 """
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import List, Literal, Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.models.news_article import NewsArticle
@@ -99,3 +99,40 @@ def list_news(
             .all()
         )
         return [format_news_article(article) for article in articles]
+
+@router.get("/news/archive")
+def news_archive(
+    hours: int = 168,
+    page: int = 1,
+    sort: Literal["newest", "oldest"] = "newest",
+    symbol: Optional[str] = None,
+):
+    """Count and order the entire configured window before fetching one page."""
+    if hours not in (24, 168, 720):
+        raise HTTPException(422, "Unsupported archive window")
+    through = datetime.utcnow()
+    size = 12
+    with get_db_session() as db:
+        configured = {ticker.symbol for ticker in list_news_tickers(db)}
+        window = db.query(NewsArticle).filter(
+            NewsArticle.published_at.between(through - timedelta(hours=hours), through),
+            NewsArticle.symbol.in_(configured),
+        )
+        symbols = sorted(row[0] for row in window.with_entities(NewsArticle.symbol).distinct())
+        if symbol:
+            window = window.filter(NewsArticle.symbol == symbol.strip().upper())
+        total = window.count()
+        current = max(1, min(page, (total + size - 1) // size))
+        order = (NewsArticle.published_at, NewsArticle.id)
+        if sort == "newest":
+            order = tuple(column.desc() for column in order)
+        rows = window.order_by(*order).offset((current - 1) * size).limit(size).all()
+        return {
+            "articles": [format_news_article(row) for row in rows],
+            "total": total,
+            "requested_page": page,
+            "page": current,
+            "page_size": size,
+            "symbols": symbols,
+            "configured": len(configured),
+        }
