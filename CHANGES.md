@@ -17,11 +17,11 @@ For one fix, reverse only the named change and its test in f9afbf0. Review share
 | MAP-FLAT | Describe zero returns as flat. | Pending | Restore signs and accessible direction text. |
 | DTE | Show expiry days even without a mark. | Pending | Restore the price guard on expiry days. |
 | PAYOFF | Identify single-leg exit multiples. | Pending | Revert the options payoff captions. |
-| MISSING-MARK | Distinguish unavailable prices from zero. | Pending | Restore the original mark renderer. |
+| MISSING-MARK | Distinguish unavailable prices from zero. | Pending | Restore the prior price and linked-position renderers. |
 | ST-01 | Disclose gaps in expected two-hour bars. | Pending | Revert the coverage helper and candle caption. |
 | RE-MEDIAN | Identify economy-wide median CPI. | Pending | Restore the CPI service and chart names. |
 | RE-SALES | Identify the three-month sales mean. | Pending | Revert sales labels and tooltip. |
-| ENERGY-GAS | Identify conventional regular gasoline. | Pending | Revert the regime text and pump-price labels. |
+| ENERGY-GAS | Identify conventional regular gasoline and join WTI only on or before pump dates. | Pending | Revert both spot lookups, regime text and pump labels. |
 | AG-UNIVERSE | Count agricultural inputs including equity proxies. | Pending | Restore the contract caption. |
 | CRYPTO-EMPTY | Identify raw-only trends. | Pending | Restore the prior trend legend. |
 | MAP-SPARK | Label day return scaling and trailing horizons. | Pending | Restore sector sparkline text. |
@@ -31,7 +31,7 @@ For one fix, reverse only the named change and its test in f9afbf0. Review share
 | NEWS-SYMBOLS | Distinguish tracked symbols from those with articles. | Pending | Restore the prior news count caption and binding. |
 | RECAP-LIST | Identify the displayed subset. | Pending | Restore the previous list count caption. |
 | COVERAGE | Identify the visible indicator count. | Pending | Restore the dashboard count caption. |
-| OBSERVATION-PERIOD | Separate observation periods from release times. | Pending | Restore the prior observation label formatter. |
+| OBSERVATION-PERIOD | Separate observation periods from release times. | Pending | Restore the prior date parsing and observation captions. |
 | SYNTHETIC-TAIL | Stop appending a current-looking history point. | Pending | Revert the chart history adapter. |
 | TIME-AXIS | Describe the first and last plotted observations. | Pending | Restore the prior breakdown axis captions. |
 | BREADTH-BASE | Describe the unrebased ETF ratio. | Pending | Restore prior breadth metadata. |
