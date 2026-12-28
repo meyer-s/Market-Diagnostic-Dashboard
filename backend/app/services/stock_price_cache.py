@@ -690,6 +690,13 @@ def _upsert_frame(db: Session, symbol: str, interval: str, frame: pd.DataFrame, 
                 and not incoming_has_adjusted
             ):
                 continue
+            # Reconciliation can span years. Only the newest unchanged row
+            # needs a freshness timestamp. Avoid rewriting identical history.
+            if interval == "1d" and ts != max_ts and all(
+                getattr(existing_row, field) == payload[field]
+                for field in ("open", "high", "low", "close", "volume", "adjusted_close", "source")
+            ):
+                continue
             existing_row.open = payload["open"]
             existing_row.high = payload["high"]
             existing_row.low = payload["low"]
@@ -837,16 +844,20 @@ def get_or_refresh_daily_frame(symbol: str, days: int = 2000) -> pd.DataFrame:
     elif refresh_needed:
         refresh_attempted = True
         try:
-            latest_ts = pd.Timestamp(cached.index.max()).to_pydatetime().replace(tzinfo=None)
-            # A migration-era or lower-information writer can leave no adjusted
-            # closes. Re-fetch the requested history rather than only refreshing
-            # the newest overlap.
-            refresh_start = start if adjusted_missing else latest_ts - timedelta(days=7)
-            refreshed = _fetch_daily(symbol, refresh_start, end, full_history=False)
+            # A dividend changes adjusted closes before its ex-date. A split
+            # can also change every historical OHLC row. Reconcile the full
+            # series on expiration, including rows outside a short caller's
+            # window, so a later Max request cannot join incompatible bases.
+            refreshed = _fetch_daily(symbol, start, end, full_history=True)
             if refreshed.empty:
                 raise RuntimeError("upstream returned no daily bars")
             if not _has_complete_adjusted_history(refreshed):
                 raise RuntimeError("upstream returned incomplete adjusted-close history")
+            if not cached.empty:
+                sessions = pd.DatetimeIndex(cached.index).normalize()
+                incoming = pd.DatetimeIndex(refreshed.index).normalize()
+                if not sessions.difference(incoming).empty:
+                    raise RuntimeError("daily refresh is missing previously stored sessions")
             with get_db_session() as db:
                 _upsert_frame(db, symbol, "1d", refreshed)
                 cached = _read_cached_frame(db, symbol, "1d", start, end)

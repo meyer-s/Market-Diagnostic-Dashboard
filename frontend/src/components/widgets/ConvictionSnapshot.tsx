@@ -13,6 +13,10 @@ export function ConvictionSnapshot({
   volatility,
   horizon,
 }: ConvictionSnapshotProps) {
+  // Apply thresholds at the precision visible in the score cards.
+  score = Math.round(score);
+  signalQuality = Math.round(signalQuality);
+  volatility = Number(volatility.toFixed(1));
   const getQualityLevel = (value: number) => {
     if (value >= 75) return { label: "Very High", color: "text-sky-300", bg: "bg-sky-500/10", border: "border-sky-500/50" };
     if (value >= 60) return { label: "High", color: "text-blue-300", bg: "bg-blue-500/10", border: "border-blue-500/50" };

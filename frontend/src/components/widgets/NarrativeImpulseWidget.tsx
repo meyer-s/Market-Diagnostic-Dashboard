@@ -159,7 +159,9 @@ const contextNote = (narrative: NarrativeAnalysis) => {
   const narrowCoverage = narrative.counts.independent_sources <= 1 || narrative.coverage.status !== "good";
   const silenceUnsettled = ["collection_unobserved", "collection_warming"].includes(narrative.silence.key);
 
-  const parts = [`Recent publisher coverage is ${tone}.`];
+  const parts = [narrative.direction === null
+    ? "No directional conclusion is supported by the available headlines."
+    : `Recent publisher coverage is ${tone}.`];
   if (narrowCoverage || !publicOpinionCollected) {
     parts.push("Coverage is not broad enough to infer public consensus or company intent.");
   }

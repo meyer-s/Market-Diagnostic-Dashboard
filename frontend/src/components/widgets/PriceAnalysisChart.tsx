@@ -47,7 +47,7 @@ export function PriceAnalysisChart({
   const lowerDistance = ((safeLowerReference - safeLatestClose) / safeLatestClose) * 100;
   const upperVisualDistance = Math.max(0, upperDistance);
   const lowerVisualDistance = Math.max(0, -lowerDistance);
-  const rangeRatio = upperDistance > 0 && lowerDistance < 0
+  const rangeRatio = upperDistance > 0 && lowerDistance < 0 && safeLowerReference > 0
     ? upperDistance / Math.abs(lowerDistance)
     : null;
   const formatSignedPercent = (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
@@ -72,7 +72,7 @@ export function PriceAnalysisChart({
 
   return (
     <div className="secondary-card stock-price-analysis-panel h-full min-w-0 p-3 sm:p-4">
-      <details className="mb-2 text-xs text-stealth-300"><summary className="cursor-pointer">Reference methodology</summary><p className="mt-1">Upper reference extends a positive historical return; lower reference scales annualized volatility. These are model heuristics, not forecasts or statistical confidence bounds. Analyst targets use a separate basis.</p></details>
+      <details className="mb-2 text-xs text-stealth-300"><summary className="cursor-pointer">Reference methodology</summary><p className="mt-1">Trailing price return uses closing prices on a consistent split basis before dividends. Upper / Lower compares the distances from the close. The lower reference uses annualized volatility and can reach zero. These historical heuristics have no calibrated forecast probability. Analyst targets use a separate basis.</p></details>
       {/* Header */}
       <div className="mb-3">
         <p className="text-xs text-stealth-400 mb-1">Price Analysis for {horizon}</p>
@@ -161,7 +161,7 @@ export function PriceAnalysisChart({
         <div className="mb-3 rounded border border-amber-500/35 bg-amber-500/10 px-2.5 py-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-amber-300">Reference Checks</p>
           <p className="mt-1 text-xs text-amber-200">
-            {sanityFlags.map((flag) => flag.message || flag.type.replace(/_/g, " ")).join("; ")}
+            {sanityFlags.map((flag) => flag.message || flag.type.replace(/_/g, " ")).join(" ")}
           </p>
         </div>
       )}

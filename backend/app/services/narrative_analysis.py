@@ -32,6 +32,7 @@ _POSITIVE_PHRASES = {
     "beat estimates": 1.2,
     "beats estimates": 1.2,
     "buy rating": 0.8,
+    "strong buy": 0.8,
     "demand strong": 0.8,
     "expands": 0.5,
     "growth": 0.45,
@@ -70,6 +71,7 @@ _NEGATIVE_PHRASES = {
     "profit falls": -0.8,
     "recall": -0.9,
     "sell rating": -0.8,
+    "strong sell": -0.8,
     "slumps": -0.8,
     "underperform": -0.8,
     "warning": -0.7,
@@ -172,6 +174,10 @@ def _canonical_url(value: str) -> str:
         return ""
     host = (parsed.hostname or "").lower()
     path = re.sub(r"/+$", "", parsed.path or "/")
+    # Symbol pages are shared by unrelated headlines. Keep publisher
+    # attribution but do not treat the landing page as a story identifier.
+    if not path or re.fullmatch(r"/(?:symbol|quote|stocks?|ticker)/[^/]+(?:/news)?", path, re.I):
+        return ""
     return f"{host}{path}" if host else ""
 
 
@@ -198,10 +204,19 @@ def _source_profile(source: str, link: str) -> dict[str, Any]:
     return {"channel": "publisher", "confidence": 0.55, "half_life_hours": 72.0}
 
 
+def _phrase(text: str, term: str) -> bool:
+    return bool(re.search(r"\b" + re.escape(term) + r"\b", text))
+
+
 def _headline_direction(title: str) -> float:
     lowered = title.lower()
-    score = sum(weight for phrase, weight in _POSITIVE_PHRASES.items() if phrase in lowered)
-    score += sum(weight for phrase, weight in _NEGATIVE_PHRASES.items() if phrase in lowered)
+    # Do not award both "upgrade" and "upgraded" for one match. Ignore
+    # immediately negated claims instead of guessing a reversal of intent.
+    score = 0.0
+    for phrase, weight in {**_POSITIVE_PHRASES, **_NEGATIVE_PHRASES}.items():
+        match = re.search(r"\b" + re.escape(phrase) + r"\b", lowered)
+        if match and not re.search(r"\b(?:not|no|never|isn't|doesn't)\s+(?:a\s+)?$", lowered[:match.start()]):
+            score += weight
     if score == 0:
         return 0.0
     return math.tanh(score / 1.4)
@@ -218,7 +233,7 @@ def _headline_relevance(title: str) -> float:
 
 def _topics(title: str) -> list[str]:
     lowered = title.lower()
-    matches = [name for name, phrases in _TOPIC_RULES if any(phrase in lowered for phrase in phrases)]
+    matches = [name for name, phrases in _TOPIC_RULES if any(_phrase(lowered, phrase) for phrase in phrases)]
     return matches[:2] or ["corporate_update"]
 
 
@@ -226,7 +241,7 @@ def _origin_role(title: str, channel: str) -> str:
     lowered = title.lower()
     if channel == "community_public":
         return "community_public"
-    if any(term in lowered for term in _REGULATORY_ATTRIBUTION):
+    if any(_phrase(lowered, term) for term in _REGULATORY_ATTRIBUTION):
         return "regulatory_legal"
     if any(term in lowered for term in _ANALYST_ATTRIBUTION):
         return "analyst_publisher"
@@ -253,7 +268,7 @@ def _normalize_articles(
         title = str(_value(article, "title", "") or "").strip()
         link = str(_value(article, "link", "") or "").strip()
         published_at = _as_utc(_value(article, "published_at"))
-        if not title or published_at is None or published_at < earliest or published_at > now + timedelta(hours=12):
+        if not title or published_at is None or published_at < earliest or published_at > now:
             continue
         source = str(_value(article, "source", "Unknown publisher") or "Unknown publisher").strip()
         profile = _source_profile(source, link)
@@ -282,7 +297,7 @@ def _cluster_articles(symbol: str, articles: list[dict[str, Any]], now: datetime
             shared_url = bool(article["canonical_url"] and article["canonical_url"] in cluster["urls"])
             age_hours = abs((article["published_at"] - cluster["first_seen"]).total_seconds()) / 3600.0
             similarity = _similarity(article["tokens"], cluster["tokens"])
-            if shared_url or (age_hours <= 72.0 and similarity >= 0.42):
+            if age_hours <= 72.0 and (shared_url or similarity >= 0.42):
                 rank = 1.0 if shared_url else similarity
                 if rank > best_similarity:
                     best = cluster
@@ -639,7 +654,8 @@ def build_narrative_analysis(
         for cluster in active
     )
     impulse = sum(cluster["impulse"] for cluster in active)
-    direction = impulse / gross_weight if gross_weight > 0 else None
+    directional = any(cluster["direction"] != 0 for cluster in active)
+    direction = impulse / gross_weight if gross_weight > 0 and directional else None
     confidence_weights = [
         cluster["relevance"] * cluster["novelty"] * cluster["time_decay"]
         for cluster in active

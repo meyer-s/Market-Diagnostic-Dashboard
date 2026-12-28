@@ -520,3 +520,32 @@ describe("stock accuracy widgets", () => {
     expect(container.querySelector('[data-testid="proxy-cluster-tooltip"]')).toBeNull();
   });
 });
+
+describe("Stock Analysis audit regressions", () => {
+  it("uses the visible precision at both classification cutoffs", () => {
+    render(<ConvictionSnapshot signalQuality={59.85} score={54.92} volatility={22} horizon="6M" />);
+    expect(screen.getByText("55/100")).toBeTruthy();
+    expect(screen.getByText("Above midpoint")).toBeTruthy();
+    expect(screen.getByText("High")).toBeTruthy();
+  });
+
+  it("keeps strike observations but suppresses unsynchronized distance and setup calls", () => {
+    const { container } = render(<OptionsStructureMap currentPrice={292.91}
+      putWalls={[{strike:287.5, open_interest:14}]} callWalls={[{strike:295, open_interest:18}]}
+      setupUsable={false} />);
+    expect(screen.getByText("Setup unavailable")).toBeTruthy();
+    expect(container.textContent).toContain("OI 18");
+    expect(container.textContent).not.toMatch(/Breakout Risk|Range Bound|through band/);
+  });
+
+  it("avoids favoring an upper level when both levels are close", () => {
+    render(<OptionsStructureMap currentPrice={100} supportLevels={[99]} resistanceLevels={[101.5]} />);
+    expect(screen.getByText("Near both levels")).toBeTruthy();
+  });
+
+  it("uses the summary tie rule for conflicting pricing inputs", () => {
+    render(<OptionalityMispricingWidget metrics={{iv30:30, hv30:30, iv_percentile:null,
+      avg_edr:80, quality_status:"good", mispricing_usable:true}} />);
+    expect(screen.getByText("Balanced")).toBeTruthy();
+  });
+});

@@ -9,6 +9,7 @@ interface OptionsWall {
 export interface OptionsStructureMapProps {
   currentPrice: number;
   priceLabel?: string;
+  setupUsable?: boolean;
   movingAverageType?: "EMA" | "SMA";
   callWalls?: OptionsWall[];
   putWalls?: OptionsWall[];
@@ -20,7 +21,7 @@ export interface OptionsStructureMapProps {
   label?: string;
 }
 
-type SetupRegime = "range" | "breakout-risk" | "breakdown-risk";
+type SetupRegime = "unavailable" | "two-sided" | "range" | "breakout-risk" | "breakdown-risk";
 type MaAlignment = "bullish" | "bearish" | "mixed" | "unknown";
 
 interface StructureLevel {
@@ -86,20 +87,18 @@ function pickNearestLevel(levels: number[], currentPrice: number, direction: "su
   const filtered = levels.filter((level) =>
     direction === "support" ? level <= currentPrice : level >= currentPrice
   );
-  const pool = filtered.length > 0 ? filtered : levels;
+  const pool = filtered;
   if (!pool.length) return null;
   return [...pool].sort((left, right) => Math.abs(left - currentPrice) - Math.abs(right - currentPrice))[0] ?? null;
 }
 
 function deriveSetup(currentPrice: number, resistance: number | null, support: number | null): SetupRegime {
-  if (resistance !== null) {
-    const distUp = ((resistance - currentPrice) / currentPrice) * 100;
-    if (distUp >= 0 && distUp <= 1.8) return "breakout-risk";
-  }
-  if (support !== null) {
-    const distDown = ((currentPrice - support) / currentPrice) * 100;
-    if (distDown >= 0 && distDown <= 1.8) return "breakdown-risk";
-  }
+  if (support === null || resistance === null || support >= resistance || currentPrice <= 0) return "unavailable";
+  const nearUpper = (resistance - currentPrice) / currentPrice <= 0.018;
+  const nearLower = (currentPrice - support) / currentPrice <= 0.018;
+  if (nearUpper && nearLower) return "two-sided";
+  if (nearUpper) return "breakout-risk";
+  if (nearLower) return "breakdown-risk";
   return "range";
 }
 
@@ -118,6 +117,8 @@ function buildInterpretation(
   resistance: number | null,
   putCallRatio: number | null | undefined
 ): string {
+  if (setup === "unavailable") return "Setup unavailable. Both levels, complete open interest and a quote within 15 minutes of the close are required.";
+  if (setup === "two-sided") return "Both levels are within 1.8% of the close. Proximity alone gives no directional signal.";
   const maRead =
     maAlignment === "bullish"
       ? "moving averages confirm the uptrend"
@@ -295,6 +296,8 @@ function deriveProfileStyle(levels: StructureLevel[], currentPrice: number, rawR
 
 function SetupBadge({ setup }: { setup: SetupRegime }) {
   const config = {
+    unavailable: { label: "Setup unavailable", cls: "border-stealth-600 text-stealth-300" },
+    "two-sided": { label: "Near both levels", cls: "border-stealth-600 text-stealth-300" },
     range: { label: "Range Bound", cls: "border-stealth-600 bg-stealth-800/70 text-stealth-300" },
     "breakout-risk": { label: "Breakout Risk", cls: "border-amber-600/60 bg-amber-900/25 text-amber-300" },
     "breakdown-risk": { label: "Breakdown Risk", cls: "border-rose-600/60 bg-rose-900/25 text-rose-300" },
@@ -931,6 +934,7 @@ function StructureBand({
 export function OptionsStructureMap({
   currentPrice,
   priceLabel = "Current price",
+  setupUsable = true,
   movingAverageType = "EMA",
   callWalls = [],
   putWalls = [],
@@ -942,11 +946,11 @@ export function OptionsStructureMap({
   label,
 }: OptionsStructureMapProps) {
   const idPrefix = useId().replace(/:/g, "");
-  const supports = buildSupportCluster(currentPrice, putWalls, supportLevels);
-  const resistances = buildResistanceCluster(currentPrice, callWalls, resistanceLevels);
+  const supports = setupUsable ? buildSupportCluster(currentPrice, putWalls, supportLevels) : [];
+  const resistances = setupUsable ? buildResistanceCluster(currentPrice, callWalls, resistanceLevels) : [];
   const hasData = supports.length > 0 || resistances.length > 0;
 
-  if (!hasData && !sma50 && !sma200) return null;
+  if (setupUsable && !hasData && !sma50 && !sma200) return null;
 
   const supportPrices = supports.map((level) => level.price);
   const resistancePrices = resistances.map((level) => level.price);
@@ -992,6 +996,13 @@ export function OptionsStructureMap({
       </div>
 
       <p className="mt-3 text-xs leading-relaxed text-stealth-300">{interpretation}</p>
+      {!setupUsable && (callWalls.length + putWalls.length > 0) && (
+        <details className="mt-2 text-xs text-stealth-300">
+          <summary className="cursor-pointer">Available strike observations</summary>
+          {([...callWalls.map(w => ({ ...w, side: "Call" })), ...putWalls.map(w => ({ ...w, side: "Put" }))]).map(w =>
+            <p key={w.side + w.strike}>{w.side} {fmtPrice(w.strike)} · OI {w.open_interest} · Volume {w.volume ?? "n/a"}</p>)}
+        </details>
+      )}
       <details className="mt-2 text-xs text-stealth-300"><summary className="cursor-pointer">Open-interest interpretation</summary><p className="mt-1">Open interest counts outstanding contracts. It does not identify bullish/bearish intent or trade direction. Strike concentrations are reference levels, not guaranteed support or resistance; open-interest publication timing may differ from quote and trade timestamps.</p></details>
     </div>
   );

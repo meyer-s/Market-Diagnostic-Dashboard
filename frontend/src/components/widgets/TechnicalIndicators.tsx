@@ -337,7 +337,7 @@ function TechnicalIndicatorsComponent({
 
   // Calculate chart dimensions
   const chartWidth = 1000;
-  const padding = { top: 20, right: 50, bottom: 40, left: 50 };
+  const padding = { top: 10, right: 40, bottom: 25, left: 55 };
   const plotWidth = chartWidth - padding.left - padding.right;
   const chartColors = {
     grid: CHART_NEUTRAL.grid,
@@ -354,7 +354,7 @@ function TechnicalIndicatorsComponent({
   };
 
   const scaleX = (index: number) => {
-    return padding.left + (index / (candles.length - 1)) * plotWidth;
+    return padding.left + ((index + 0.5) / Math.max(candles.length, 1)) * plotWidth;
   };
 
   const volumes = candles
@@ -418,7 +418,18 @@ function TechnicalIndicatorsComponent({
     );
   })();
 
-  const priceValues = unifiedChartData.flatMap((point) => [point.high, point.low]);
+  const shortViewCloses = isShortView ? unifiedChartData.map((point) => point.close) : [];
+  const dailyIndicators = new Map(candles.map(candle => [candle.date, candle]));
+  const usesIntradayCandles = isShortView && candleBasis === "2h" && intradayHistory2h.length > 0;
+  const fallback50 = calcEmaSeries(shortViewCloses, 50);
+  const fallback200 = calcEmaSeries(shortViewCloses, 200);
+  const ema50Series = isShortView ? unifiedChartData.map((point, index) => usesIntradayCandles ? fallback50[index] : dailyIndicators.get(point.x)?.ema50 ?? fallback50[index]) : [];
+  const ema200Series = isShortView ? unifiedChartData.map((point, index) => usesIntradayCandles ? fallback200[index] : dailyIndicators.get(point.x)?.ema200 ?? fallback200[index]) : [];
+
+  const priceValues = [
+    ...unifiedChartData.flatMap((point) => [point.high, point.low]),
+    ...ema50Series, ...ema200Series,
+  ].filter((value): value is number => value !== null && Number.isFinite(value));
   const minPrice = priceValues.length ? Math.min(...priceValues) : 0;
   const maxPrice = priceValues.length ? Math.max(...priceValues) : 0;
   const priceRange = Math.max(maxPrice - minPrice, maxPrice * 0.02 || 1);
@@ -483,14 +494,6 @@ function TechnicalIndicatorsComponent({
       .sort((left, right) => right.totalNotional - left.totalNotional)
       .map((cluster, index) => [cluster.id, index + 1]),
   );
-
-  const shortViewCloses = isShortView ? unifiedChartData.map((point) => point.close) : [];
-  const dailyIndicators = new Map(candles.map(candle => [candle.date, candle]));
-  const usesIntradayCandles = isShortView && candleBasis === "2h" && intradayHistory2h.length > 0;
-  const fallback50 = calcEmaSeries(shortViewCloses, 50);
-  const fallback200 = calcEmaSeries(shortViewCloses, 200);
-  const ema50Series = isShortView ? unifiedChartData.map((point, index) => usesIntradayCandles ? fallback50[index] : dailyIndicators.get(point.x)?.ema50 ?? fallback50[index]) : [];
-  const ema200Series = isShortView ? unifiedChartData.map((point, index) => usesIntradayCandles ? fallback200[index] : dailyIndicators.get(point.x)?.ema200 ?? fallback200[index]) : [];
 
   const candleIntervalLabel =
     historyWindow === "252d"
@@ -665,7 +668,7 @@ function TechnicalIndicatorsComponent({
   };
 
   const volumeChartHeight = 160;
-  const volumePadding = { top: 10, right: 40, bottom: 25, left: 55 };
+  const volumePadding = padding;
   const volumePlotHeight = volumeChartHeight - volumePadding.top - volumePadding.bottom;
   const scaleVolumeY = (volume: number) => {
     if (!maxVolume) return volumeChartHeight - volumePadding.bottom;
@@ -1330,7 +1333,7 @@ function TechnicalIndicatorsComponent({
               return (
                 <rect
                   key={`vol-${idx}`}
-                  x={x - barWidth / 2}
+                  x={x - Math.max(barWidth * 0.8, 1) / 2}
                   y={y}
                   width={Math.max(barWidth * 0.8, 1)}
                   height={Math.max(height, 0)}
@@ -1380,7 +1383,7 @@ function TechnicalIndicatorsComponent({
                     <polyline
                       points={rsiSeries
                         .map((val, idx) => {
-                          const x = volumePadding.left + (idx / (rsiSeries.length - 1)) * (chartWidth - volumePadding.left - volumePadding.right);
+                          const x = scaleX(idx + candles.length - rsiSeries.length);
                           const y = scaleRsiY(val);
                           return `${x},${y}`;
                         })

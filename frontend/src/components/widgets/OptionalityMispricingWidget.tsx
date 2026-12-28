@@ -1,3 +1,5 @@
+import { resolveOptionsBias } from "../../utils/holisticSummary";
+
 export interface OptionalityMetrics {
   iv30: number | null;
   hv30: number | null;
@@ -54,13 +56,6 @@ const getStateLabel = (state: PricingState) =>
     UNKNOWN: "Unavailable",
   }[state]);
 
-const getSignal = (value: number | null, high: number, low: number) => {
-  if (value === null) return null;
-  if (value >= high) return "EXPENSIVE";
-  if (value <= low) return "CHEAP";
-  return "FAIR";
-};
-
 const normalizeSource = (value: string | null | undefined) => {
   if (!value) return "Source unavailable";
   return value.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -96,32 +91,10 @@ export function OptionalityMispricingWidget({ metrics }: OptionalityMispricingWi
   const extrinsicShare = metrics.component_usable?.avg_edr === false ? null : metrics.avg_edr;
   const ivSpread = iv30 !== null && hv30 !== null ? iv30 - hv30 : null;
 
-  const spreadSignal = ivSpread === null ? null : getSignal(ivSpread, 5, -5);
-  const extrinsicSignal = getSignal(extrinsicShare, 60, 40);
-
-  const signals = usable
-    ? [spreadSignal, extrinsicSignal].filter(Boolean) as PricingState[]
-    : [];
-  let pricingState: PricingState = "UNKNOWN";
-  if (signals.length > 0) {
-    const counts = signals.reduce<Record<PricingState, number>>(
-      (acc, signal) => {
-        acc[signal] = (acc[signal] || 0) + 1;
-        return acc;
-      },
-      { CHEAP: 0, FAIR: 0, EXPENSIVE: 0, UNKNOWN: 0 }
-    );
-
-    if (counts.CHEAP === counts.EXPENSIVE && counts.CHEAP > 0) {
-      pricingState = "FAIR";
-    } else if (counts.CHEAP >= counts.FAIR && counts.CHEAP > counts.EXPENSIVE) {
-      pricingState = "CHEAP";
-    } else if (counts.EXPENSIVE >= counts.FAIR && counts.EXPENSIVE > counts.CHEAP) {
-      pricingState = "EXPENSIVE";
-    } else {
-      pricingState = "FAIR";
-    }
-  }
+  const pricingState = resolveOptionsBias({
+    iv30, hv30, iv_percentile: null, avg_edr: extrinsicShare,
+    mispricing_usable: usable, quality_status: metrics.quality_status ?? null,
+  });
 
   const contextTime = (value: string | null | undefined) => {
     if (!value) return "Unavailable";

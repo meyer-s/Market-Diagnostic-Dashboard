@@ -191,6 +191,12 @@ interface OptionsFlowData {
   call_volume_total: number;
   put_volume_total: number;
   put_call_oi_ratio: number | null;
+  setup_usable?: boolean;
+  oi_complete?: boolean;
+  coverage?: {
+    contracts_valid?: { total: number };
+    open_interest_observations?: { calls: number; puts: number };
+  };
   observed_at?: string | null;
   data_source?: string | null;
   quote_source?: string | null;
@@ -224,6 +230,8 @@ interface FundamentalSnapshot {
 }
 
 interface FundamentalsPayload {
+  warnings?: string[];
+  statement_sources?: string[];
   eps?: FundamentalSeries;
   roe?: FundamentalSeries;
   free_cash_flow?: FundamentalSeries;
@@ -781,11 +789,11 @@ export default function StockAnalysis() {
                         </dd>
                       </div>
                       <div className="bg-stealth-950/70 px-3 py-2.5">
-                        <dt className="text-stealth-400">Return basis</dt>
-                        <dd className={`mt-0.5 font-semibold ${projectionNow.return_basis === "raw_close_fallback" ? "text-amber-300" : "text-stealth-100"}`}>
-                          {projectionNow.return_basis === "adjusted_close"
+                        <dt className="text-stealth-400">Score return basis</dt>
+                        <dd className={`mt-0.5 font-semibold ${(projections[selectedHorizon] ?? projectionNow).return_basis === "raw_close_fallback" ? "text-amber-300" : "text-stealth-100"}`}>
+                          {(projections[selectedHorizon] ?? projectionNow).return_basis === "adjusted_close"
                             ? "Adjusted close"
-                            : projectionNow.return_basis === "raw_close_fallback"
+                            : (projections[selectedHorizon] ?? projectionNow).return_basis === "raw_close_fallback"
                               ? "Raw-close fallback"
                               : "Unavailable"}
                         </dd>
@@ -887,6 +895,9 @@ export default function StockAnalysis() {
                       {[
                         optionsFlow?.expiry ? `expiry ${formatObservedDate(optionsFlow.expiry)}` : null,
                         optionsFlow?.quote_source || optionsFlow?.data_source,
+                        optionsFlow?.coverage?.open_interest_observations && optionsFlow.coverage.contracts_valid
+                          ? "OI on " + (optionsFlow.coverage.open_interest_observations.calls + optionsFlow.coverage.open_interest_observations.puts) + " of " + optionsFlow.coverage.contracts_valid.total + " contracts"
+                          : null,
                         optionsFlow?.observed_at ? `quote observed ${formatObservedDate(optionsFlow.observed_at)}` : "quote time unavailable",
                       ].filter(Boolean).join(" · ") || "Options chain unavailable"}
                     </p>
@@ -896,6 +907,7 @@ export default function StockAnalysis() {
                     <OptionsStructureMap
                       currentPrice={projections["T"].current_price}
                       priceLabel={priceMetadata?.stale ? "Last available close" : "Latest close"}
+                      setupUsable={optionsFlow?.setup_usable === true}
                       callWalls={optionsFlow?.call_walls ?? []}
                       putWalls={optionsFlow?.put_walls ?? []}
                       sma50={technicalData?.sma_50 ?? null}
@@ -931,13 +943,20 @@ export default function StockAnalysis() {
           {/* Fundamental Analysis — consolidated */}
           {fundamentals && (() => {
             const isAnnual = fundView === "5Y";
-            const epsSeries = (isAnnual ? fundamentals.eps_annual?.series : fundamentals.eps?.series) || [];
-            const roeSeries = (isAnnual ? fundamentals.roe_annual?.series : fundamentals.roe?.series) || [];
-            const fcfSeries = (isAnnual ? fundamentals.free_cash_flow_annual?.series : fundamentals.free_cash_flow?.series) || [];
-            const revSeries = (isAnnual ? fundamentals.revenue_annual?.series : fundamentals.revenue?.series) || [];
-            const mcapSeries = (isAnnual ? fundamentals.market_cap_annual?.series : fundamentals.market_cap?.series) || [];
-            const peSeries = (isAnnual ? fundamentals.pe_ratio_annual?.series : fundamentals.pe_ratio?.series) || [];
-            const yoySeries = (isAnnual ? fundamentals.revenue_yoy_annual?.series : fundamentals.revenue_yoy?.series) || [];
+            const end = new Date((fundamentals.as_of || dataAsOf || new Date().toISOString()).slice(0, 10) + "T00:00:00Z");
+            const start = new Date(end);
+            start.setUTCFullYear(end.getUTCFullYear() - (isAnnual ? 5 : 1));
+            const withinPeriod = (points: FundamentalPoint[]) => points.filter(point => {
+              const stamp = Date.parse(point.date);
+              return stamp > start.getTime() && stamp <= end.getTime();
+            });
+            const epsSeries = withinPeriod((isAnnual ? fundamentals.eps_annual?.series : fundamentals.eps?.series) || []);
+            const roeSeries = withinPeriod((isAnnual ? fundamentals.roe_annual?.series : fundamentals.roe?.series) || []);
+            const fcfSeries = withinPeriod((isAnnual ? fundamentals.free_cash_flow_annual?.series : fundamentals.free_cash_flow?.series) || []);
+            const revSeries = withinPeriod((isAnnual ? fundamentals.revenue_annual?.series : fundamentals.revenue?.series) || []);
+            const mcapSeries = withinPeriod((isAnnual ? fundamentals.market_cap_annual?.series : fundamentals.market_cap?.series) || []);
+            const peSeries = withinPeriod((isAnnual ? fundamentals.pe_ratio_annual?.series : fundamentals.pe_ratio?.series) || []);
+            const yoySeries = withinPeriod((isAnnual ? fundamentals.revenue_yoy_annual?.series : fundamentals.revenue_yoy?.series) || []);
 
             // Canonical TTM/current snapshot with a cautious legacy fallback.
             const latest = (series: FundamentalPoint[]) =>
@@ -1101,10 +1120,11 @@ export default function StockAnalysis() {
                 </div>
 
                 <div className="mb-4 text-xs text-stealth-400">
-                  {[snapshotPeriodLabel, priceMetricPeriodLabel, "Yahoo Finance via yfinance"].filter(Boolean).join(" · ")}
+                  {[snapshotPeriodLabel, priceMetricPeriodLabel, fundamentals.statement_sources?.join(" and ") ?? "Yahoo Finance via yfinance"].filter(Boolean).join(" · ")}
                 </div>
 
-                {ttmPeriodEnds.length > 1 && <p role="status" className="mb-4 text-xs text-amber-300">Statement coverage differs by metric. Earlier revenue, cash-flow or ROE periods do not include the latest EPS quarter; expand each period above to inspect its basis.</p>}
+                {fundamentals.warnings?.length ? <p role="status" className="mb-4 text-xs text-amber-300">{fundamentals.warnings.join(" ")}</p> : null}
+                {ttmPeriodEnds.length > 1 && <p role="status" className="mb-4 text-xs text-amber-300">Statement coverage differs by metric. Expand each metric above to check its reporting date and basis.</p>}
                 {/* ── Dual-Axis Charts ── */}
                 <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
 
@@ -1550,7 +1570,7 @@ export default function StockAnalysis() {
                 <div className="secondary-card p-4">
                   <h3 className="mb-2 font-semibold">Scoring Components</h3>
                   <ul className="space-y-2 text-xs">
-                    <li><strong>Trend (45%):</strong> Price momentum and technical positioning relative to moving averages</li>
+                    <li><strong>Trend (45%):</strong> Stock return and distance from the 200-session simple moving average</li>
                     <li><strong>Relative Strength (30%):</strong> Outperformance vs SPY benchmark</li>
                     <li><strong>Risk (20%):</strong> Volatility and drawdown analysis (inverted scoring)</li>
                     <li><strong>Regime (5%):</strong> Context-aware adjustments based on market environment</li>
@@ -1564,8 +1584,8 @@ export default function StockAnalysis() {
                   <h3 className="mb-2 font-semibold">Reference Bands</h3>
                   <ul className="space-y-2 text-xs">
                     <li><strong>Raw Upper Reference:</strong> Calculated from trailing return with volatility and lookback adjustments.</li>
-                    <li><strong>Upper Reference:</strong> Context band after valuation and market-cap checks; it is not a recommendation.</li>
-                    <li><strong>Technical Extension:</strong> Raw upper band shown separately when it exceeds the checked upper reference.</li>
+                    <li><strong>Upper Reference:</strong> The upper limit uses the growth ceiling and available analyst or current P/E inputs.</li>
+                    <li><strong>Technical Extension:</strong> Raw upper band shown separately when it exceeds the checked upper reference by more than 3%.</li>
                     <li><strong>Lower Reference:</strong> A downside context band based on realized volatility, risk score, and lookback length.</li>
                   </ul>
                 </div>

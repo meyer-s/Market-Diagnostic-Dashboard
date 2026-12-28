@@ -4,7 +4,7 @@ Response Helper Functions
 Utilities for formatting API responses consistently.
 """
 from typing import Any, Dict, List, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 from app.models.indicator import Indicator
 from app.models.indicator_value import IndicatorValue
 from app.models.alert import Alert
@@ -140,8 +140,8 @@ def format_news_article(article: NewsArticle) -> Dict[str, Any]:
         "title": article.title,
         "link": article.link,
         "source": article.source,
-        "published_at": article.published_at.isoformat() if article.published_at else None,
-        "created_at": article.created_at.isoformat() if article.created_at else None,
+        "published_at": _news_time(article.published_at),
+        "created_at": _news_time(article.created_at),
     }
 
 
@@ -228,3 +228,11 @@ def format_indicator_status(indicator: Indicator, value: Optional[IndicatorValue
         "state": value.state,
         "timestamp": value.timestamp.isoformat(),
     }
+
+def _news_time(value: datetime | None) -> str | None:
+    """Database timestamps are UTC, including legacy timezone-naive rows."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()

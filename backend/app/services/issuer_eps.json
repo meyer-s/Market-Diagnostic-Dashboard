@@ -1,0 +1,8 @@
+[
+  {"cik":1652044,"listings":["GOOGL","GOOG"],"end":"2025-12-31","published":"2026-02-04","usd_diluted":2.82,"source":"https://www.sec.gov/Archives/edgar/data/1652044/000165204426000012/googexhibit991q42025.htm"},
+  {"cik":723125,"listings":["MU"],"end":"2026-09-03","published":"2026-09-30","usd_diluted":32.87,"source":"https://investors.micron.com/news/press-release/2026/Micron-Technology-Inc--Reports-Record-Fiscal-Fourth-Quarter-and-Full-Year-2026-Results/default.aspx"},
+  {"cik":1046179,"listings":["TSM"],"end":"2025-12-31","published":"2026-01-15","usd_diluted":3.14,"shares_per_adr":5,"source":"https://pr.tsmc.com/english/news/3281"},
+  {"cik":1046179,"listings":["TSM"],"end":"2026-03-31","published":"2026-04-16","usd_diluted":3.49,"shares_per_adr":5,"source":"https://pr.tsmc.com/english/news/3297"},
+  {"cik":1046179,"listings":["TSM"],"end":"2026-06-30","published":"2026-07-16","usd_diluted":4.31,"shares_per_adr":5,"source":"https://pr.tsmc.com/english/news/3326"},
+  {"cik":1046179,"listings":["TSM"],"end":"2026-09-30","published":"2026-10-15","usd_diluted":4.60,"shares_per_adr":5,"source":"https://pr.tsmc.com/english/news/3346"}
+]

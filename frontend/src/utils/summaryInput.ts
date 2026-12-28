@@ -14,9 +14,11 @@ type FundamentalPointLike = {
 
 type FundamentalSeriesLike = {
   series?: FundamentalPointLike[];
+  derived?: boolean;
 };
 
 export type FundamentalsLike = {
+  as_of?: string | null;
   eps?: FundamentalSeriesLike;
   roe?: FundamentalSeriesLike;
   free_cash_flow?: FundamentalSeriesLike;
@@ -35,6 +37,8 @@ export type OptionalityLike = {
   mispricing_usable?: boolean;
   component_usable?: {
     mispricing?: boolean;
+    avg_edr?: boolean;
+    iv30?: boolean;
   };
   quality_status?: string | null;
 };
@@ -163,12 +167,20 @@ export const buildSummaryInputFromSnapshot = ({
   const support2 = recent60.length ? Math.min(...recent60.map((c: CandleLike) => c.low)) : null;
   const resistance2 = recent60.length ? Math.max(...recent60.map((c: CandleLike) => c.high)) : null;
 
-  const eps = mapSeries(fundamentals?.eps?.series);
-  const roe = mapSeries(fundamentals?.roe?.series);
-  const fcf = mapSeries(fundamentals?.free_cash_flow?.series);
-  const mcap = mapSeries(fundamentals?.market_cap?.series);
-  const pe = mapSeries(fundamentals?.pe_ratio?.series);
-  const revenueYoY = mapSeries(fundamentals?.revenue_yoy?.series);
+  const comparable = (series?: FundamentalSeriesLike) => {
+    const points = series?.series || [];
+    const last = points.at(-1);
+    const age = last && fundamentals?.as_of
+      ? (Date.parse(fundamentals.as_of) - Date.parse(last.date)) / 86400000
+      : 0;
+    return mapSeries(age > 10 ? [] : points);
+  };
+  const eps = comparable(fundamentals?.eps?.derived ? undefined : fundamentals?.eps);
+  const roe = comparable(fundamentals?.roe);
+  const fcf = comparable(fundamentals?.free_cash_flow);
+  const mcap = comparable(fundamentals?.market_cap);
+  const pe = comparable(fundamentals?.pe_ratio);
+  const revenueYoY = comparable(fundamentals?.revenue_yoy);
 
   return {
     symbol: normalizedSymbol,
@@ -208,12 +220,12 @@ export const buildSummaryInputFromSnapshot = ({
       revenue_yoy_dates: revenueYoY.dates,
     },
     options: {
-      iv30: optionalityMetrics?.iv30 ?? null,
+      iv30: optionalityMetrics?.component_usable?.iv30 === false ? null : optionalityMetrics?.iv30 ?? null,
       hv30: optionalityMetrics?.hv30 ?? null,
       iv_percentile: optionalityMetrics?.iv_percentile_kind === "historical_time_series"
         ? optionalityMetrics.iv_percentile ?? null
         : null,
-      avg_edr: optionalityMetrics?.avg_edr ?? null,
+      avg_edr: optionalityMetrics?.component_usable?.avg_edr === false ? null : optionalityMetrics?.avg_edr ?? null,
       mispricing_usable:
         optionalityMetrics?.mispricing_usable
         ?? optionalityMetrics?.component_usable?.mispricing

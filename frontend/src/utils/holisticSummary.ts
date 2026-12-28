@@ -331,7 +331,7 @@ const buildFundamentalAxis = (input: SummaryInput["fundamentals"]): AxisScore =>
 
   const facts: string[] = [];
   if (isNumber(epsStats.yoy)) {
-    facts.push(`Quarterly EPS YoY ${formatPct(epsStats.yoy)}, computed from the provider's reported EPS series.`);
+    facts.push(`Quarterly EPS YoY ${formatPct(epsStats.yoy)}, using reported diluted earnings for comparable fiscal quarters.`);
   }
   if (isNumber(roeStats.latest) && isNumber(roeStats.slope6)) {
     facts.push(`ROE ${formatPct(roeStats.latest)} and ${roeStats.slope6 > 0 ? "improving" : "softening"}.`);
@@ -366,7 +366,7 @@ const buildFundamentalAxis = (input: SummaryInput["fundamentals"]): AxisScore =>
   };
 };
 
-const resolveOptionsBias = (input: SummaryInput["options"]): OptBias => {
+export const resolveOptionsBias = (input: SummaryInput["options"]): OptBias => {
   if (input.mispricing_usable !== true || input.quality_status === "unusable") return "UNKNOWN";
   if (input.mispricing_state) return input.mispricing_state;
 

@@ -48,6 +48,7 @@ from app.services.market_data.factory import get_market_data_provider
 from app.services.market_data.provider import MarketDataProvider
 from app.services.options_quotes import option_premium_from_row, option_quote_from_row
 from app.services.narrative_analysis import NARRATIVE_WINDOW_DAYS, build_narrative_analysis
+from app.services.stock_statements import current_period as is_current_period, merge_periods, quote_date, statements
 from app.services.stock_price_cache import get_cached_intraday_frame, get_or_refresh_daily_frame
 from app.utils.db_helpers import get_db_session
 
@@ -61,7 +62,7 @@ HORIZONS = {
 }
 
 _STOCK_PROJECTION_CACHE_TTL_SECONDS = 5 * 60
-_STOCK_PROJECTION_PAYLOAD_SCHEMA_VERSION = 6
+_STOCK_PROJECTION_PAYLOAD_SCHEMA_VERSION = 7
 _stock_projection_cache: dict[str, dict[str, Any]] = OrderedDict()
 _stock_projection_cache_lock = threading.Lock()
 _stock_request_locks: WeakValueDictionary = WeakValueDictionary()
@@ -235,34 +236,14 @@ def sanitize_for_json(obj):
 
 
 def _analysis_input_fingerprint(stock_df: pd.DataFrame, benchmark_df: pd.DataFrame) -> str:
-    """Hash the latest stock and benchmark calculation inputs used by headlines."""
-
-    def latest(frame: pd.DataFrame) -> dict[str, Any]:
-        if frame is None or frame.empty:
-            return {"observed_at": None, "close": None, "adjusted_close": None}
-        ordered = frame.sort_index()
-        row = ordered.iloc[-1]
-
-        def finite_value(value: Any) -> Optional[float]:
-            try:
-                numeric = float(value)
-            except (TypeError, ValueError):
-                return None
-            return numeric if math.isfinite(numeric) else None
-
-        return {
-            "observed_at": _utc_iso(ordered.index[-1]),
-            "close": finite_value(row.get("Close")),
-            "adjusted_close": finite_value(row.get("Adjusted Close")),
-        }
-
-    canonical = json.dumps(
-        {"stock": latest(stock_df), "benchmark": latest(benchmark_df)},
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    """Include every daily observation affecting the chart, indicators and scores."""
+    digest = hashlib.sha256()
+    for frame in (stock_df, benchmark_df):
+        fields = ["Open", "High", "Low", "Close", "Adjusted Close", "Volume"]
+        values = frame.sort_index().reindex(columns=fields).astype("float64")
+        digest.update(len(values).to_bytes(8, "big"))
+        digest.update(pd.util.hash_pandas_object(values, index=True).values.tobytes())
+    return digest.hexdigest()
 
 
 def _cache_matches_analysis_inputs(
@@ -739,76 +720,39 @@ def _value_on_or_before(series: pd.Series, date: pd.Timestamp) -> Optional[float
         return None
 
 
-def _last_quarter_dates(df: pd.DataFrame, max_points: int = 8) -> list:
-    if df is None or df.empty:
-        return []
-    try:
-        idx = pd.to_datetime(df.index, errors="coerce")
-        idx = idx[idx.notna()]
-        if idx.empty:
-            return []
-        quarter_ends = idx.to_period("Q").end_time
-        unique_dates = sorted({date.date().isoformat() for date in quarter_ends})
-        return unique_dates[-max_points:]
-    except Exception:
-        return []
-
-
-def _series_from_earnings_dates(stock: yf.Ticker, max_points: int = 12) -> list:
-    try:
-        earnings = stock.get_earnings_dates(limit=max_points * 3)
-    except Exception:
-        return []
-    if earnings is None or earnings.empty:
-        return []
-
-    eps_column = None
-    for col in earnings.columns:
-        if "reported" in str(col).lower() and "eps" in str(col).lower():
-            eps_column = col
-            break
-    if eps_column is None:
-        return []
-
-    data = []
-    for idx, row in earnings.iterrows():
-        eps_value = row.get(eps_column)
-        if pd.isna(eps_value):
-            continue
-        date = pd.to_datetime(idx, errors="coerce")
-        if pd.isna(date):
-            continue
-        data.append(
-            {
-                "date": date.date().isoformat(),
-                "value": float(eps_value),
-                "date_role": "earnings_announcement",
-            }
-        )
-
-    data.sort(key=lambda item: item["date"])
-    return data[-max_points:]
-
-
 def _quarterly_points(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    by_quarter: dict[pd.Period, dict[str, Any]] = {}
-    for item in series or []:
-        date = pd.to_datetime(item.get("date"), errors="coerce")
-        value = item.get("value")
-        if pd.isna(date) or value is None or pd.isna(value):
+    # 52/53-week reporters sometimes have two fiscal ends in one calendar
+    # quarter. Only collapse near duplicates, never distinct fiscal quarters.
+    points = []
+    for item in sorted(series or [], key=lambda p: str(p.get("date"))):
+        stamp = pd.to_datetime(item.get("date"), errors="coerce")
+        if pd.isna(stamp) or pd.isna(item.get("value")):
             continue
-        quarter = date.to_period("Q")
-        current = by_quarter.get(quarter)
-        if current is None or str(item["date"]) > str(current["date"]):
-            by_quarter[quarter] = item
-    return [by_quarter[key] for key in sorted(by_quarter)]
+        if points and (stamp - pd.Timestamp(points[-1]["date"])).days <= 10:
+            points.pop()
+        points.append(item)
+    return points
 
 
 def _has_consecutive_quarters(points: list[dict[str, Any]], count: int) -> bool:
     if len(points) < count:
         return False
-    periods = [pd.Timestamp(item["date"]).to_period("Q").ordinal for item in points[-count:]]
-    return all(current - previous == 1 for previous, current in zip(periods, periods[1:]))
+    dates = [pd.Timestamp(item["date"]) for item in points[-count:]]
+    return all(75 <= (b - a).days <= 105 for a, b in zip(dates, dates[1:]))
+
+
+def _period_value(points, end, years_back=0):
+    target = pd.Timestamp(end) - pd.DateOffset(years=years_back)
+    candidates = [p for p in points if abs((pd.Timestamp(p["date"]) - target).days) <= 10]
+    return float(candidates[0]["value"]) if len(candidates) == 1 else None
+
+
+def _parent_roe(income, end, equity):
+    beginning = _period_value(equity, end, 1)
+    ending = _period_value(equity, end)
+    if not beginning or not ending or min(beginning, ending) <= 0:
+        return None
+    return income * 200 / (beginning + ending)
 
 
 def _ttm_snapshot_metric(series: list[dict[str, Any]], *, derived: bool) -> dict[str, Any]:
@@ -850,24 +794,10 @@ def _ttm_roe_snapshot(
             "derived": True,
         }
 
-    equity_by_period = {
-        pd.Timestamp(item["date"]).to_period("Q").ordinal: float(item["value"])
-        for item in equity
-    }
-
     def calculate(income_window: list[dict[str, Any]]) -> Optional[float]:
-        if len(income_window) != 4 or not _has_consecutive_quarters(income_window, 4):
+        if not _has_consecutive_quarters(income_window, 4):
             return None
-        first_period = pd.Timestamp(income_window[0]["date"]).to_period("Q").ordinal
-        end_period = pd.Timestamp(income_window[-1]["date"]).to_period("Q").ordinal
-        beginning_equity = equity_by_period.get(first_period - 1)
-        ending_equity = equity_by_period.get(end_period)
-        if beginning_equity is None or ending_equity is None:
-            return None
-        average_equity = (beginning_equity + ending_equity) / 2.0
-        if average_equity == 0:
-            return None
-        return sum(float(item["value"]) for item in income_window) / average_equity * 100.0
+        return _parent_roe(sum(float(p["value"]) for p in income_window), income_window[-1]["date"], equity)
 
     latest = calculate(income[-4:])
     previous = calculate(income[-5:-1]) if len(income) >= 5 else None
@@ -905,26 +835,11 @@ def _annual_roe_series(
     equity_series: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     income = sorted(net_income_series or [], key=lambda item: item["date"])
-    equity_by_year = {
-        pd.Timestamp(item["date"]).year: float(item["value"])
-        for item in equity_series or []
-    }
-    results: list[dict[str, Any]] = []
+    results = []
     for item in income:
-        year = pd.Timestamp(item["date"]).year
-        beginning_equity = equity_by_year.get(year - 1)
-        ending_equity = equity_by_year.get(year)
-        if beginning_equity is None or ending_equity is None:
-            continue
-        average_equity = (beginning_equity + ending_equity) / 2.0
-        if average_equity == 0:
-            continue
-        results.append(
-            {
-                "date": item["date"],
-                "value": float(item["value"]) / average_equity * 100.0,
-            }
-        )
+        value = _parent_roe(float(item["value"]), item["date"], equity_series)
+        if value is not None:
+            results.append({"date": item["date"], "value": value})
     return results
 
 
@@ -939,6 +854,22 @@ def _round_snapshot_metric(metric: dict[str, Any]) -> dict[str, Any]:
 
 def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
     max_points = 12
+    try:
+        info = stock.info or {}
+    except Exception:
+        info = {}
+    symbol = getattr(stock, "ticker", "")
+    listing = bool(symbol and isinstance(symbol, str))
+    if info.get("quoteType") in {"ETF", "MUTUALFUND", "INDEX", "FUTURE", "CRYPTOCURRENCY"}:
+        return {"warnings": ["Company earnings and valuation are unavailable for this instrument type."]}
+    now = datetime.now(timezone.utc)
+    usd_listing = not listing or info.get("currency") == "USD"
+    domestic = usd_listing and (not listing or info.get("financialCurrency") == "USD")
+    split = quote_date(info, "lastSplitDate")
+    reported = statements(symbol, now, domestic=domestic, last_split=split) if listing and usd_listing else {}
+    warnings = []
+    if not domestic:
+        warnings.append("Statement amounts in a different or unknown currency are withheld. Only verified USD listing values are shown.")
     income_df = _get_quarterly_df(
         stock,
         [
@@ -964,6 +895,10 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
     income_df = _normalize_quarter_columns(income_df)
     balance_df = _normalize_quarter_columns(balance_df)
     cashflow_df = _normalize_quarter_columns(cashflow_df)
+
+    original_balance = balance_df
+    if not domestic:
+        income_df = balance_df = cashflow_df = pd.DataFrame()
 
     net_income_series = _series_from_row(
         income_df,
@@ -991,18 +926,17 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
     equity_series = _series_from_row(
         balance_df,
         [
+            "Stockholders Equity",
             "Total Stockholder Equity",
-            "Total Equity Gross Minority Interest",
-            "Total Equity",
         ],
         max_points=max_points,
     )
 
-    shares_outstanding = None
-    try:
-        shares_outstanding = stock.info.get("sharesOutstanding")
-    except Exception:
-        shares_outstanding = None
+    net_income_series = merge_periods(net_income_series, reported.get("income", []), max_points)
+    revenue_series = merge_periods(revenue_series, reported.get("revenue", []), max_points)
+    equity_series = merge_periods(equity_series, reported.get("equity", []), max_points + 1)
+
+    shares_outstanding = info.get("sharesOutstanding")
     if not shares_outstanding:
         try:
             shares_outstanding = stock.fast_info.get("shares")
@@ -1016,21 +950,10 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
     except Exception:
         shares_full = None
 
-    reported_eps_series = _series_from_row(
-        income_df,
-        [
-            "Diluted EPS",
-            "Basic EPS",
-            "Diluted EPS Continued Operations",
-            "Basic EPS Continued Operations",
-            "Diluted EPS Continuing Operations",
-            "Basic EPS Continuing Operations",
-            "EPS",
-        ],
-        max_points=max_points,
+    reported_eps_series = merge_periods(
+        _series_from_row(income_df, ["Diluted EPS"], max_points=max_points),
+        reported.get("eps", []), max_points,
     )
-    earnings_eps_series = _series_from_earnings_dates(stock, max_points=max_points)
-
     share_count_series = _series_from_row(
         balance_df,
         [
@@ -1043,47 +966,23 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
         ],
         max_points=max_points,
     )
-    weighted_average_share_series = _series_from_row(
-        income_df,
-        [
-            "Diluted Average Shares",
-            "Diluted Weighted Average Shares",
-            "Basic Average Shares",
-            "Basic Weighted Average Shares",
-            "Weighted Average Shares",
-        ],
-        max_points=max_points,
-    )
-    eps_denominator_series = weighted_average_share_series or share_count_series
-
-    eps_series = []
+    eps_series = reported_eps_series
     eps_derived = False
     eps_source = "unavailable"
-    if reported_eps_series:
-        eps_series = reported_eps_series
-        eps_source = "quarterly_statement"
-    elif net_income_series and eps_denominator_series:
-        share_by_date = {point["date"]: point["value"] for point in eps_denominator_series}
-        for point in net_income_series:
-            shares = share_by_date.get(point["date"])
-            if shares is None or shares == 0:
-                continue
-            eps_series.append(
-                {
-                    "date": point["date"],
-                    "value": float(point["value"]) / float(shares),
-                }
-            )
-        eps_derived = True
-        eps_source = (
-            "net_income_divided_by_weighted_average_shares"
-            if weighted_average_share_series
-            else "net_income_divided_by_period_end_shares"
-        )
-    if not eps_series and earnings_eps_series:
-        eps_series = earnings_eps_series
-        eps_derived = False
-        eps_source = "earnings_announcement"
+    if eps_series:
+        eps_source = "issuer_diluted" if reported.get("eps") else "quarterly_statement"
+    else:
+        # Only a dated diluted weighted average can support an estimate.
+        # Period-end balances and announcement dates are not EPS observations.
+        weighted = _series_from_row(income_df, ["Diluted Average Shares", "Diluted Weighted Average Shares"], max_points)
+        shares = {r["date"]: r["value"] for r in weighted}
+        income = _series_from_row(income_df, ["Net Income Common Stockholders", "Net Income"], max_points)
+        eps_series = [dict(date=r["date"], value=r["value"] / shares[r["date"]])
+                      for r in income if shares.get(r["date"], 0) > 0]
+        if eps_series:
+            eps_derived = True
+            eps_source = "net_income_divided_by_weighted_average_shares"
+            warnings.append("EPS is estimated using weighted average shares. No valuation is based on this estimate.")
 
     roe_series = _rolling_ttm_roe_series(net_income_series, equity_series)
 
@@ -1131,6 +1030,14 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
     if _row_series(cashflow_df, ["Free Cash Flow"]) is not None:
         fcf_derived = False
 
+    # ADR counts in the balance sheet represent ordinary shares. Retain
+    # historical capitalization only with a dated, verified conversion.
+    if not domestic:
+        ratios = {r["date"]: r["shares_per_adr"] for r in reported.get("eps", []) if r.get("shares_per_adr")}
+        ordinary = _series_from_row(original_balance, ["Ordinary Shares Number"], max_points)
+        share_count_series = [dict(date=r["date"], value=r["value"] / ratios[r["date"]])
+                              for r in ordinary if r["date"] in ratios]
+        shares_full = None
     market_cap_series = []
     shares_by_date = {point["date"]: point["value"] for point in share_count_series}
     if shares_by_date:
@@ -1161,7 +1068,7 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
         market_cap_series = _merge_series(market_cap_series, market_cap_full, max_points)
 
     pe_series = []
-    if eps_series and eps_source != "earnings_announcement":
+    if eps_series and not eps_derived:
         eps_series_sorted = _quarterly_points(eps_series)
         for idx, point in enumerate(eps_series_sorted):
             if idx < 3:
@@ -1170,7 +1077,7 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
             if not _has_consecutive_quarters(eps_window, 4):
                 continue
             trailing_eps = sum(p["value"] for p in eps_window)
-            if trailing_eps <= 0:
+            if trailing_eps < 0.25:
                 continue
             date = pd.to_datetime(point["date"], errors="coerce")
             if pd.isna(date):
@@ -1187,16 +1094,8 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
     revenue_yoy_series = []
     if revenue_series:
         revenue_sorted = _quarterly_points(revenue_series)
-        revenue_by_period = {
-            pd.Timestamp(item["date"]).to_period("Q").ordinal: item
-            for item in revenue_sorted
-        }
         for current in revenue_sorted:
-            current_period = pd.Timestamp(current["date"]).to_period("Q").ordinal
-            prior = revenue_by_period.get(current_period - 4)
-            if prior is None:
-                continue
-            prior_value = prior.get("value")
+            prior_value = _period_value(revenue_sorted, current["date"], 1)
             current_value = current.get("value")
             if prior_value is None or current_value is None or prior_value == 0:
                 continue
@@ -1234,6 +1133,8 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
     ann_balance_df = _normalize_quarter_columns(ann_balance_df)
     ann_cashflow_df = _normalize_quarter_columns(ann_cashflow_df)
 
+    if not domestic:
+        ann_income_df = ann_balance_df = ann_cashflow_df = pd.DataFrame()
     revenue_ann = _series_from_row(
         ann_income_df,
         [
@@ -1253,18 +1154,14 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
     )
     equity_ann = _series_from_row(
         ann_balance_df,
-        ["Total Stockholder Equity", "Total Equity Gross Minority Interest", "Total Equity"],
-        max_points=max_ann,
+        ["Stockholders Equity", "Total Stockholder Equity"],
+        max_points=max_ann + 1,
     )
-    eps_ann = _series_from_row(
-        ann_income_df,
-        [
-            "Diluted EPS", "Basic EPS", "Diluted EPS Continued Operations",
-            "Basic EPS Continued Operations", "Diluted EPS Continuing Operations",
-            "Basic EPS Continuing Operations", "EPS",
-        ],
-        max_points=max_ann,
-    )
+    revenue_ann = merge_periods(revenue_ann, reported.get("revenue_annual", []), max_ann)
+    net_income_ann = merge_periods(net_income_ann, reported.get("income_annual", []), max_ann)
+    equity_ann = merge_periods(equity_ann, reported.get("equity", []), 26)
+    eps_ann = merge_periods(_series_from_row(ann_income_df, ["Diluted EPS"], max_ann),
+                            reported.get("eps_annual", []), max_ann)
     share_count_ann = _series_from_row(
         ann_balance_df,
         [
@@ -1273,28 +1170,7 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
         ],
         max_points=max_ann,
     )
-    weighted_average_share_ann = _series_from_row(
-        ann_income_df,
-        [
-            "Diluted Average Shares", "Diluted Weighted Average Shares",
-            "Basic Average Shares", "Basic Weighted Average Shares",
-            "Weighted Average Shares",
-        ],
-        max_points=max_ann,
-    )
-    eps_denominator_ann = weighted_average_share_ann or share_count_ann
-
     eps_ann_derived = False
-    if not eps_ann and net_income_ann:
-        sc_by_date_a = {p["date"]: p["value"] for p in eps_denominator_ann}
-        if sc_by_date_a:
-            for p in net_income_ann:
-                sc = sc_by_date_a.get(p["date"])
-                if sc and sc != 0:
-                    eps_ann.append({"date": p["date"], "value": float(p["value"]) / float(sc)})
-                    eps_ann_derived = True
-    eps_ann = _limit(eps_ann, max_ann)
-
     roe_ann = _annual_roe_series(net_income_ann, equity_ann)
     roe_ann = _limit(roe_ann, max_ann)
 
@@ -1349,7 +1225,7 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
 
     pe_ann = []
     for p in eps_ann:
-        if p["value"] <= 0:
+        if p["value"] < 0.25:
             continue
         date = pd.to_datetime(p["date"], errors="coerce")
         if pd.isna(date):
@@ -1386,73 +1262,103 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
         if latest_price is not None
         else None
     )
+    # Listing-specific quote shares can exclude other classes (e.g. GOOG
+    # and GOOGL). Prefer the issuer series, except for depositary receipts.
     current_shares = None
-    if isinstance(shares_full, pd.Series) and not shares_full.empty and latest_price_date:
+    if domestic and isinstance(shares_full, pd.Series) and not shares_full.empty and latest_price_date:
         current_shares = _value_on_or_before(shares_full, pd.Timestamp(latest_price_date))
-    if current_shares is None and share_count_series:
-        current_shares = float(sorted(share_count_series, key=lambda item: item["date"])[-1]["value"])
-    if current_shares is None and shares_outstanding:
-        current_shares = float(shares_outstanding)
+    if not current_shares and domestic and share_count_series:
+        current_shares = share_count_series[-1]["value"]
+    if not current_shares and usd_listing:
+        current_shares = shares_outstanding
+    if current_shares and not domestic:
+        verified_counts = [p["value"] for p in share_count_series]
+        if not verified_counts or not math.isclose(current_shares, verified_counts[-1], rel_tol=0.05):
+            current_shares = None
 
-    eps_ttm = (
-        _ttm_snapshot_metric(eps_series, derived=eps_derived)
-        if eps_source != "earnings_announcement"
-        else {
-            "value": None,
-            "period_end": None,
-            "change_pct": None,
-            "derived": False,
-            "date_role": "earnings_announcement",
-        }
-    )
+    eps_ttm = _ttm_snapshot_metric(eps_series, derived=eps_derived)
     revenue_ttm = _ttm_snapshot_metric(revenue_series, derived=False)
     free_cash_flow_ttm = _ttm_snapshot_metric(fcf_series, derived=fcf_derived)
     roe_ttm = _ttm_roe_snapshot(net_income_series, equity_series)
-    current_pe = (
-        latest_price / float(eps_ttm["value"])
-        if latest_price is not None and eps_ttm.get("value") is not None and float(eps_ttm["value"]) > 0
-        else None
-    )
+    quote_period = quote_date(info, "mostRecentQuarter")
+    latest_fiscal_period = max((p["date"] for series in (
+        eps_series, revenue_series, net_income_series, equity_series, fcf_series,
+        eps_ann, net_income_ann, revenue_ann,
+    ) for p in series), default=None)
+    newest = max(filter(None, [latest_fiscal_period, quote_period]), default=None)
+    reference_day = now.date().isoformat() if listing else latest_price_date or now.date().isoformat()
+
+    # A more recent report in any series invalidates a silently lagging TTM.
+    for label, metric in [("EPS", eps_ttm), ("revenue", revenue_ttm),
+                          ("cash flow", free_cash_flow_ttm), ("ROE", roe_ttm)]:
+        if metric["value"] is not None and not is_current_period(metric["period_end"], newest, reference_day):
+            metric.update(value=None, change_pct=None, period_end=None)
+            warnings.append(f"Earlier {label} excluded because the latest period is missing.")
+
+    def quote_total(field):
+        try:
+            value = float(info.get(field))
+        except (ValueError, TypeError):
+            return None
+        return value if math.isfinite(value) and is_current_period(quote_period, newest, reference_day) else None
+
+    # A listing-level trailing value is a separate observation. Never insert
+    # it into a quarterly chart or use it to manufacture a missing Q4.
+    provider_eps = quote_total("trailingEps")
+    if (eps_ttm["value"] is None or eps_derived) and provider_eps is not None and domestic:
+        eps_ttm.update(value=provider_eps, period_end=quote_period, change_pct=None, derived=False)
+        eps_source = "provider_trailing_eps"
+    provider_revenue = quote_total("totalRevenue")
+    if revenue_ttm["value"] is None and provider_revenue is not None and domestic:
+        revenue_ttm.update(value=provider_revenue, period_end=quote_period, change_pct=None, source="provider_trailing_revenue")
+    if eps_source == "provider_trailing_eps":
+        warnings.append("Trailing EPS comes from the quote provider because reported quarters were incomplete.")
+    if latest_fiscal_period and not is_current_period(latest_fiscal_period, newest, reference_day):
+        warnings.append("Quarterly history may lag the latest quote provider totals.")
+    if not revenue_series and domestic:
+        warnings.append("Quarterly consolidated revenue is unavailable.")
+    if eps_ttm["value"] is None:
+        warnings.append("No current trailing earnings verified for this listing.")
+    if roe_ttm["value"] is None and domestic:
+        warnings.append("ROE requires positive parent equity at both endpoints and four consecutive quarters.")
+    current_pe = None
+    if latest_price is not None and not eps_ttm["derived"] and (eps_ttm["value"] or 0) > 0:
+        # Half a cent of EPS rounding alone would change the denominator by
+        # more than 2%. Avoid presenting a precise multiple or using its cap.
+        if eps_ttm["value"] < 0.25:
+            warnings.append("P/E withheld because earnings are too close to zero for a stable multiple.")
+        else:
+            current_pe = latest_price / eps_ttm["value"]
     current_market_cap = (
         latest_price * current_shares
         if latest_price is not None and current_shares is not None and current_shares > 0
         else None
     )
-    latest_fiscal_period = max(
-        (
-            item["date"]
-            for series in (
-                [] if eps_source == "earnings_announcement" else eps_series,
-                revenue_series,
-                net_income_series,
-                equity_series,
-                fcf_series,
-            )
-            for item in (series or [])
-        ),
-        default=None,
-    )
+    latest_fiscal_period = newest
     retrieved_at = datetime.now(timezone.utc).isoformat()
 
     snapshot_metadata = {
         "eps_ttm": {
-            "cadence": "reported_event_only" if eps_source == "earnings_announcement" else "TTM",
-            "unit": "USD_per_share",
-            "source": eps_source,
+            "cadence": "TTM", "unit": "USD_per_share", "source": eps_source,
             "definition": (
-                "Reported EPS events without a verified fiscal-period mapping; TTM is unavailable."
-                if eps_source == "earnings_announcement"
-                else "Sum of the latest four consecutive fiscal-quarter EPS values."
+                "Provider trailing EPS for the listed share. Individual fiscal quarters were incomplete."
+                if eps_source == "provider_trailing_eps" else
+                "Estimated from income and diluted weighted average shares." if eps_derived else
+                "Sum of four consecutive diluted fiscal quarters in USD per listed share."
             ),
         },
-        "revenue_ttm": {"cadence": "TTM", "unit": "USD", "source": "quarterly_statement", "definition": "Sum of the latest four consecutive fiscal-quarter revenue values."},
+        "revenue_ttm": {
+            "cadence": "TTM", "unit": "USD",
+            "source": revenue_ttm.get("source", "issuer_statement" if reported.get("revenue") else "quarterly_statement"),
+            "definition": "Provider trailing consolidated revenue." if revenue_ttm.get("source") else "Sum of four consecutive fiscal quarters of consolidated revenue.",
+        },
         "free_cash_flow_ttm": {
             "cadence": "TTM",
             "unit": "USD",
             "source": "derived_from_operating_cash_flow_and_capex" if fcf_derived else "quarterly_cash_flow_statement",
-            "definition": "Sum of the latest four consecutive fiscal-quarter free-cash-flow values.",
+            "definition": ("Operating cash flow less capital expenditures over four quarters." if fcf_derived else "Sum of four quarters of provider-defined free cash flow. Issuer adjustments may differ."),
         },
-        "roe_ttm": {"cadence": "TTM", "unit": "percent", "source": "derived_from_statements", "definition": "TTM net income divided by average beginning and ending equity."},
+        "roe_ttm": {"cadence": "TTM", "unit": "percent", "source": "derived_from_statements", "definition": "TTM net income divided by average positive parent equity at the two endpoints."},
     }
     snapshot_metrics = {
         "eps_ttm": eps_ttm,
@@ -1465,6 +1371,9 @@ def compute_fundamentals(stock: yf.Ticker, price_df: pd.DataFrame) -> dict:
 
     return {
         "as_of": latest_fiscal_period,
+        "warnings": warnings,
+        "statement_sources": (["Issuer disclosures"] if any(reported.values()) else []) + ["Yahoo Finance"],
+        "eps_source": eps_source,
         "retrieved_at": retrieved_at,
         "snapshot": {
             "eps_ttm": _round_snapshot_metric(eps_ttm),
@@ -1763,17 +1672,31 @@ def _apply_underlying_basis_quality(
         not pd.isna(underlying_date) and not pd.isna(option_date)
         and underlying_date.date() != option_date.tz_convert(_MARKET_TIMEZONE).date()
     )
-    underlying_usable = underlying_usable and not session_mismatch
+    # The daily session label is midnight UTC, not an intraday observation.
+    # Require an actual quote within 15 minutes of the US regular close.
+    timed = not pd.isna(underlying_date) and not pd.isna(option_date)
+    close_time = (pd.Timestamp(underlying_date.date(), tz=_MARKET_TIMEZONE)
+                  + pd.Timedelta(hours=16)) if timed else None
+    aligned = timed and abs(option_date - close_time) <= pd.Timedelta(minutes=15)
+    underlying_usable = bool(underlying_usable and aligned and not session_mismatch)
     payload["underlying_basis_usable"] = underlying_usable
     if not underlying_usable:
         payload["mispricing_usable"] = False
         components = dict(payload.get("component_usable") or {})
         components["mispricing"] = False
         components["avg_edr"] = False
+        components["iv30"] = False
+        components["iv30_chain_percentile"] = False
         payload["component_usable"] = components
         payload["quality_status"] = "unusable"
         reasons = list(payload.get("quality_reasons") or [])
         reason = "underlying_quote_session_mismatch" if session_mismatch else "stale_underlying_basis"
+        if not timed:
+            if price_metadata.get("stale") and "stale_underlying_basis" not in reasons:
+                reasons.append("stale_underlying_basis")
+            reason = "quote_observation_unavailable"
+        elif not aligned and not session_mismatch:
+            reason = "quote_outside_close_window"
         if reason not in reasons:
             reasons.append(reason)
         payload["quality_reasons"] = reasons
@@ -1868,13 +1791,13 @@ def compute_options_flow(
         def top_walls(df: pd.DataFrame) -> list:
             if df is None or df.empty:
                 return []
-            cols = df[["strike", "openInterest", "volume"]].fillna(0)
+            cols = df.loc[df["openInterest"] > 0, ["strike", "openInterest", "volume"]]
             cols = cols.sort_values("openInterest", ascending=False).head(3)
             return [
                 {
                     "strike": float(row.strike),
                     "open_interest": int(row.openInterest),
-                    "volume": int(row.volume),
+                    "volume": int(row.volume) if pd.notna(row.volume) else None,
                 }
                 for _, row in cols.iterrows()
             ]
@@ -1885,7 +1808,9 @@ def compute_options_flow(
         put_oi_total = int(valid_puts["openInterest"].fillna(0).sum()) if not valid_puts.empty else 0
         call_vol_total = int(valid_calls["volume"].fillna(0).sum()) if not valid_calls.empty else 0
         put_vol_total = int(valid_puts["volume"].fillna(0).sum()) if not valid_puts.empty else 0
-        put_call_oi_ratio = round(put_oi_total / call_oi_total, 2) if call_oi_total > 0 else None
+        oi_complete = all(not side.empty and side["openInterest"].notna().all()
+                          for side in (valid_calls, valid_puts))
+        put_call_oi_ratio = round(put_oi_total / call_oi_total, 2) if oi_complete and call_oi_total > 0 else None
 
         chain_observed_at = getattr(chain, "observed_at", None) if chain else None
         chain_retrieved_at = getattr(chain, "retrieved_at", None) if chain else None
@@ -1913,6 +1838,7 @@ def compute_options_flow(
             "call_volume_total": call_vol_total,
             "put_volume_total": put_vol_total,
             "put_call_oi_ratio": put_call_oi_ratio,
+            "oi_complete": oi_complete,
             "coverage": {
                 "totals_scope": "full_valid_chain",
                 "wall_scope": "within_15_percent_of_spot",
@@ -2340,7 +2266,7 @@ def compute_optionality_metrics(
         "iv30_chain_percentile": chain_percentile_usable,
         # Retired because legacy consumers interpret it as historical IV rank.
         "iv_percentile": False,
-        "avg_edr": avg_edr is not None,
+        "avg_edr": avg_edr is not None and quote_provenance_usable,
         "mispricing": iv30 is not None and hv_usable and quote_provenance_usable,
     }
     quality_reasons: list[str] = []
@@ -2616,10 +2542,9 @@ def _compute_projection_targets(
         )
 
     current_pe = _snapshot_value(fundamentals, "pe_ratio")
-    if current_pe is None:
+    # An explicitly unavailable current multiple must never fall back to an old fiscal price.
+    if current_pe is None and fundamentals and "snapshot" not in fundamentals:
         current_pe = _latest_series_value(fundamentals, "pe_ratio")
-    if current_pe is None:
-        current_pe = _latest_series_value(fundamentals, "pe_ratio_annual")
     implied_raw_pe = None
     implied_adjusted_pe = None
     if current_pe and current_pe > 0:
@@ -2644,9 +2569,11 @@ def _compute_projection_targets(
     valuation_anchor = weighted_sum / weight_total if weight_total > 0 else cap_limited_target
     valuation_adjusted_target = min(raw_upper_reference, max(current_price, valuation_anchor))
 
+    pe_binding = False
     if current_pe and current_pe > 0:
         implied_adjusted_pe = current_pe * (valuation_adjusted_target / current_price)
         if implied_adjusted_pe > max_implied_pe:
+            pe_binding = True
             pe_capped_target = current_price * (max_implied_pe / current_pe)
             valuation_adjusted_target = max(
                 current_price,
@@ -2662,7 +2589,9 @@ def _compute_projection_targets(
             {
                 "type": "valuation_anchor_cap_applied",
                 "severity": "info",
-                "message": "Trade target is capped by the valuation and analyst anchor blend.",
+                "message": ("Upper reference limited by the trailing P/E ceiling." if pe_binding else
+                            "Upper reference limited by the analyst and valuation blend." if valid_analyst_target else
+                            "Upper reference limited by the price growth ceiling."),
                 "threshold": round(valuation_adjusted_target, 2),
                 "value": round(raw_upper_reference, 2),
             }
@@ -2673,10 +2602,8 @@ def _compute_projection_targets(
         speculative_extension = raw_upper_reference
 
     current_market_cap = _snapshot_value(fundamentals, "market_cap")
-    if current_market_cap is None:
+    if current_market_cap is None and fundamentals and "snapshot" not in fundamentals:
         current_market_cap = _latest_series_value(fundamentals, "market_cap")
-    if current_market_cap is None:
-        current_market_cap = _latest_series_value(fundamentals, "market_cap_annual")
 
     def _scale_market_cap(target_price: Optional[float]) -> Optional[float]:
         if current_market_cap is None or target_price is None or current_price <= 0:
@@ -2806,11 +2733,16 @@ def calculate_technical_indicators(df: pd.DataFrame, lookback_days: int = 252) -
     
     # Price levels
     current_price = lookback_df['Close'].iloc[-1]
-    high_52w = lookback_df['High'].max()
-    low_52w = lookback_df['Low'].min()
+    year = df[df.index > df.index[-1] - pd.Timedelta(weeks=52)]
+    high_52w = year["High"].max()
+    low_52w = year["Low"].min()
     
     # Trend
-    trend = "uptrend" if current_price > ema_50 else "downtrend" if ema_200 and current_price < ema_200 else "neutral"
+    trend = "neutral"
+    if current_price > ema_50 and (ema_200 is None or ema_50 > ema_200):
+        trend = "uptrend"
+    elif current_price < ema_50 and (ema_200 is None or ema_50 < ema_200):
+        trend = "downtrend"
     
     return {
         "lookback_days": len(lookback_df),
@@ -3388,6 +3320,18 @@ def _get_stock_projections(ticker: str, history_window: str):
         price_metadata=price_metadata,
     )
 
+    if options_flow:
+        # Strike and OI counts can still be inspected as observations. A trade
+        # time or retrieval time cannot certify a current directional setup.
+        flow_quality = _apply_underlying_basis_quality(
+            {"observed_at": options_flow.get("observed_at")},
+            price=float(df["Close"].iloc[-1]), price_metadata=price_metadata,
+        )
+        options_flow = dict(options_flow, setup_usable=bool(
+            flow_quality["underlying_basis_usable"] and options_flow.get("oi_complete")
+            and options_flow.get("quote_source") not in {"frozen", "delayed_frozen"}
+        ))
+
     history_fetch_days = {
         # Fetch enough calendar time to supply 252 completed trading sessions.
         "252d": 380,
@@ -3427,8 +3371,19 @@ def _get_stock_projections(ticker: str, history_window: str):
     }
     if history_window == "252d":
         try:
-            intraday_df = get_cached_intraday_frame(ticker, days=252)
+            intraday_df = get_cached_intraday_frame(ticker, days=380)
             intraday_metadata = _frame_response_metadata(intraday_df, ticker, "2h")
+            # Use the same completed sessions as the daily chart. This also
+            # excludes the current unfinished session and holiday prints.
+            session_dates = set(pd.DatetimeIndex(price_history_df.index).date)
+            stamps = pd.to_datetime(intraday_df.index, utc=True).tz_convert(_MARKET_TIMEZONE)
+            mask = [stamp.date() in session_dates for stamp in stamps]
+            intraday_df = intraday_df.loc[mask]
+            intraday_metadata["observed_at"] = _utc_iso(intraday_df.index.max()) if len(intraday_df) else None
+            intraday_metadata["session_count"] = len(set(stamps[mask].date))
+            intraday_metadata["requested_sessions"] = len(session_dates)
+            if intraday_metadata["session_count"] < len(session_dates):
+                intraday_metadata.update(stale=True, stale_reason="incomplete_daily_session_coverage")
             daily_observed = pd.to_datetime(price_metadata.get("observed_at"), errors="coerce", utc=True)
             intraday_observed = pd.to_datetime(intraday_metadata.get("observed_at"), errors="coerce", utc=True)
             if not pd.isna(daily_observed) and not pd.isna(intraday_observed):
@@ -3483,8 +3438,9 @@ def _get_stock_projections(ticker: str, history_window: str):
                 .filter(
                     NewsArticle.symbol == ticker,
                     NewsArticle.published_at >= narrative_cutoff,
+                    NewsArticle.published_at <= narrative_now.replace(tzinfo=None),
                 )
-                .order_by(NewsArticle.published_at.asc())
+                .order_by(NewsArticle.published_at.desc(), NewsArticle.id.desc())
                 .limit(500)
                 .all()
             )
@@ -3494,14 +3450,14 @@ def _get_stock_projections(ticker: str, history_window: str):
                     NewsCollectionObservation.symbol == ticker,
                     NewsCollectionObservation.checked_at >= collection_cutoff,
                 )
-                .order_by(NewsCollectionObservation.checked_at.asc())
+                .order_by(NewsCollectionObservation.checked_at.desc())
                 .limit(500)
                 .all()
             )
         narrative = build_narrative_analysis(
             ticker,
-            narrative_articles,
-            collection_checks,
+            list(reversed(narrative_articles)),
+            list(reversed(collection_checks)),
             df,
             spy_df,
             now=narrative_now,

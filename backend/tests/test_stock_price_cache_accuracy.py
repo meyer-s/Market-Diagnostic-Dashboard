@@ -730,3 +730,20 @@ def test_two_hour_resample_labels_bucket_at_session_boundary_when_open_bar_is_mi
         pd.Timestamp("2026-08-03 13:30"),
         pd.Timestamp("2026-08-03 15:30"),
     ]
+
+def test_expired_daily_cache_reconciles_old_adjustments_outside_newest_week(cache_db, monkeypatch):
+    now = datetime(2026, 8, 3, 22, tzinfo=timezone.utc)
+    old, latest = datetime(2026, 6, 22), datetime(2026, 8, 3)
+    for day in (old, latest):
+        _seed(cache_db, interval="1d", observed_at=day, updated_at=day, close=100, adjusted_close=100)
+
+    def refresh(symbol, start, end, full_history=False):
+        assert full_history
+        return pd.concat([_frame(old, 100, 97.5), _frame(latest, 100, 100)])
+
+    monkeypatch.setattr(cache, "_utc_now", lambda: now)
+    monkeypatch.setattr(cache, "_fetch_daily", refresh)
+    result = cache.get_or_refresh_daily_frame("TEST", days=90)
+    assert result.attrs["metadata"]["refresh_succeeded"]
+    assert result.loc[old, "Adjusted Close"] == 97.5
+    assert result.loc[latest, "Close"] == 100
