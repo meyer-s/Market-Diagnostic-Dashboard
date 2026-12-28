@@ -39,3 +39,7 @@ For one fix, reverse only the named change and its test in f9afbf0. Review share
 | CONSUMER-METHOD | Document the 15% sector term. | Pending | Restore prior consumer metadata and explanation. |
 | BOND-VOL | Describe absolute yield changes and window. | Pending | Restore the prior volatility definition. |
 | FLOW-LINK | Identify the destination market table. | Pending | Restore the prior Yahoo link caption. |
+
+## Deferred issues
+
+- **ENERGY-MISSING** (2026-12-28). The Energy headline and chart can disagree, and scores can change as contracts become available or drop out. Cause unknown. Deferred for a later fix with DOW-MISSING.
