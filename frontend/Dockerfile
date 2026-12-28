@@ -22,6 +22,13 @@ FROM nginx:1.27-alpine AS runner
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 
+# Keep the source staging area private. Normalize only reviewed web output.
+COPY --chmod=0444 scripts/check-public-root.sh /usr/local/lib/check-public-root.sh
+RUN sh /usr/local/lib/check-public-root.sh prepare
+USER nginx
+RUN sh /usr/local/lib/check-public-root.sh verify
+USER root
+
 EXPOSE 80
 
 CMD ["nginx", "-g", "daemon off;"]
