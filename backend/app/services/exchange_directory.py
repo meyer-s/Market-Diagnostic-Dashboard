@@ -87,6 +87,7 @@ def directory_row(files, day, now):
 def roster(files, row):
     """Use only with the same files already cross-checked by directory_row."""
     groups = {code: {} for code in MARKETS}
+    funds = []
     text = files["nasdaqtraded"].decode("utf-8-sig")
     for item in csv.DictReader(io.StringIO(text), delimiter="|"):
         code = item.get("Listing Exchange")
@@ -94,10 +95,13 @@ def roster(files, row):
             name = (item.get("Security Name") or "").strip()
             if not name:
                 return None
-            groups[code][item["Symbol"].strip()] = name
+            symbol = item["Symbol"].strip()
+            groups[code][symbol] = name
+            if item["ETF"] == "Y":
+                funds.append(symbol)
     if any(len(groups[c]) != row[m]["issues"] for c, m in MARKETS.items()):
         return None
-    return dict(date=row["date"], **groups)
+    return dict(date=row["date"], published=row["published"], funds=funds, **groups)
 
 
 def refresh_exchange_directory():

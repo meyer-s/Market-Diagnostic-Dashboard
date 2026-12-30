@@ -119,6 +119,7 @@ def test_delayed_directory_triggers_only_missing_checks_and_keeps_sample(monkeyp
     monkeypatch.setattr(listing, "store_response_snapshot", lambda *_: pytest.fail("Sample overwritten"))
     monkeypatch.setattr(listing, "_listings", lambda: {"N": NAMES})
     monkeypatch.setattr(listing, "history_sessions", lambda _: SESSIONS)
+    monkeypatch.setattr("app.services.price_coverage.refresh_extra_prices", lambda _: None)
     monkeypatch.setattr(b, "load_response_snapshot", store.get)
     monkeypatch.setattr(b, "store_response_snapshot", lambda k, v: store.update({k: SimpleNamespace(payload=v)}))
     calls = []

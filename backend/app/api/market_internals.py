@@ -7,6 +7,7 @@ from app.services.exchange_breadth import history_view
 from app.services.exchange_directory import directory_history
 from app.services.exchange_reports import reported_history
 from app.services.listing_breadth import sample_view
+from app.services.price_coverage import include_coverage
 
 router = APIRouter()
 EXCHANGES = {"nyse": ("nyse", "NYSE"), "amex": ("american", "NYSE American"), "nsdq": ("nasdaq", "Nasdaq")}
@@ -111,6 +112,7 @@ def _reports(days):
 @router.get("/market-internals/reported-history")
 def get_reported_history(days: int = Query(90, ge=30, le=365)):
     data = _reports(days)
+    include_coverage(data)
     data["samples"] = sample_view(days)["markets"]
     return data
 

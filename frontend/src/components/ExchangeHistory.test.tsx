@@ -38,7 +38,8 @@ describe("exchange reports", () => {
     const full = { listed: 99, pairs: 99, ranges: 99, volume_advancing: 1000, volume_declining: 0,
       new_highs: 1, new_lows: 0 };
     const history = [{ date, nyse: full, american: { ...full, ranges: 70 },
-      nasdaq: { ...full, pairs: 80, ranges: 50, volume_advancing: null } }];
+      nasdaq: { ...full, pairs: 80, ranges: 50, volume_advancing: null,
+        additional_pairs: 25, additional_ranges: 15, checked_through: date } }];
     api.mockReturnValue({ data: { ...example, breadth: history } });
     render(<ExchangeHistory days={90} />);
     const nyse = within(screen.getByLabelText("NYSE price coverage"));
@@ -46,6 +47,8 @@ describe("exchange reports", () => {
     expect(nyse.getByText("1,000")).toBeDefined();
     expect(within(screen.getByLabelText("NYSE American price coverage")).getAllByText("Withheld")).toHaveLength(2);
     expect(within(screen.getByLabelText("Nasdaq price coverage")).getAllByText("Withheld")).toHaveLength(4);
+    expect(screen.getByText(/25 listings have consecutive prices and 15 have a full 52-week history/)).toBeDefined();
+    expect(screen.getByText(/Checked through 2026-12-29/)).toBeDefined();
     fireEvent.change(screen.getByLabelText("Session"), { target: { value: "2026-12-24" } });
     expect(screen.getByText(/No coverage check for 2026-12-24/)).toBeDefined();
     expect(screen.queryByLabelText("NYSE price coverage")).toBeNull();

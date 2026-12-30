@@ -165,7 +165,7 @@ def history_sessions(now):
     return [day.date().isoformat() for day, close in calendar.closes.items() if close <= now][-502:]
 
 
-def daily_histories(market, symbols):
+def daily_histories(market, symbols, *, funds=frozenset()):
     histories = {}
     failures = 0
     for symbol in symbols:
@@ -174,15 +174,18 @@ def daily_histories(market, symbols):
             frame = provider.history(period="2y", interval="1d", auto_adjust=False, actions=True,
                                      timeout=8, raise_errors=True)
             metadata = provider._price_history._history_metadata
+            expected_type = "ETF" if symbol in funds else "EQUITY"
             if (frame.empty or frame.index.tz is None or frame.index.has_duplicates
                     or not frame.index.is_monotonic_increasing or metadata.get("symbol") != symbol
                     or metadata.get("exchangeName") not in MARKETS[market]
-                    or metadata.get("instrumentType") != "EQUITY" or metadata.get("currency") != "USD"
+                    or metadata.get("instrumentType") != expected_type or metadata.get("currency") != "USD"
                     or metadata.get("exchangeTimezoneName") != "America/New_York"):
                 continue
             frame.index = frame.index.tz_convert(ET).strftime("%Y-%m-%d")
+            if frame.index.has_duplicates:
+                continue
             failures = 0
-            histories[symbol] = dict(symbol=symbol, exchange=metadata["exchangeName"],
+            histories[symbol] = dict(symbol=symbol, exchange=metadata["exchangeName"], type=expected_type,
                                      bars=frame.to_dict(orient="index"))
         except yf.exceptions.YFRateLimitError:
             raise
@@ -255,6 +258,11 @@ def refresh_listing_breadth(*, bootstrap=False):
                 return
             except Exception as exc:
                 log.warning("Listing sample %s unavailable (%s)", market, type(exc).__name__)
+
+        # Always finish the existing samples before using the remaining request budget.
+        if not bootstrap:
+            from app.services.price_coverage import refresh_extra_prices
+            refresh_extra_prices(now)
 
 
 def sample_view(days, now=None):

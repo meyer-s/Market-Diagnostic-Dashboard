@@ -6,6 +6,9 @@ type Audit = {
   listed: number;
   pairs: number;
   ranges: number;
+  additional_pairs?: number;
+  additional_ranges?: number;
+  checked_through?: string;
   volume_advancing: number | null;
   volume_declining: number | null;
   new_highs: number | null;
@@ -82,6 +85,12 @@ export default function ExchangeBreadth({ history, sessions }: { history: Breadt
                 first={audit.volume_advancing} second={audit.volume_declining} names={["Up shares", "Down shares"]} />
               <Measure label="52-week records" matched={audit.ranges} total={audit.listed}
                 first={audit.new_highs} second={audit.new_lows} names={["New highs", "New lows"]} />
+              {audit.additional_pairs != null && audit.additional_ranges != null && audit.checked_through && (
+                <p className="border-t border-stealth-700 pt-3 text-xs leading-5 text-stealth-300">
+                  Outside the fixed sample, {number(audit.additional_pairs)} listings have consecutive prices
+                  and {number(audit.additional_ranges)} have a full 52-week history. Checked through {audit.checked_through}.
+                </p>
+              )}
             </> : <p className="text-sm text-amber-200">No coverage check for this market.</p>}
           </section>;
         })}
@@ -90,9 +99,11 @@ export default function ExchangeBreadth({ history, sessions }: { history: Breadt
         <summary className="cursor-pointer py-1 text-stealth-100">How the coverage check works</summary>
         <p className="mt-1 max-w-4xl">
           The full list comes from three Nasdaq Trader files published after the close. We match the daily price
-          histories on hand from Yahoo Finance to the symbol, security name and listing market. NYSE and Nasdaq
-          prices cover a limited set of stocks. NYSE American also includes additional listings with exact ticker matches.
-          These counts measure the histories available here. They do not measure market participation.
+          histories from Yahoo Finance to the symbol and listing market. In addition to the fixed samples,
+          we rotate through up to 384 other exact tickers per night on each of NYSE and Nasdaq, including ETFs.
+          Earlier coverage can grow when later checks confirm prices for the same security name, market and
+          fund status. NYSE American has a separate check for additional exact tickers. The bars measure
+          price availability here. The fixed stock samples and their performance figures stay separate.
         </p>
         <p className="mt-2 max-w-4xl">
           Up and down shares use the change from the previous session’s close. Unchanged shares are separate.

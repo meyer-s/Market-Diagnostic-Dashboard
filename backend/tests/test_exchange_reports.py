@@ -120,4 +120,7 @@ def test_american_directory_does_not_count_arca():
     }
     day = "2026-12-29"
     row = directory_row(data, day, datetime(2026, 12, 30, 4, tzinfo=timezone.utc))
-    assert roster(data, row) == {"date": day, "A": {"BBB": "B"}, "N": {"DDD": "D"}, "Q": {"AAA": "A"}}
+    assert roster(data, row) == {
+        "date": day, "published": row["published"], "funds": [],
+        "A": {"BBB": "B"}, "N": {"DDD": "D"}, "Q": {"AAA": "A"},
+    }
