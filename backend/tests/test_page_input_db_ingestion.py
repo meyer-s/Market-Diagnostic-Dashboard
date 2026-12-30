@@ -1,9 +1,10 @@
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from app.models.endpoint_response_snapshot import EndpointResponseSnapshot
 from app.services import system_overview_inputs as inputs
+from app.services import feed_evidence as evidence_log
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -63,7 +64,11 @@ def test_ingest_page_input_persists_latest_point(monkeypatch):
     indicator = db.query(Indicator).filter(Indicator.code == "AGRICULTURE_STABILITY").first()
     values = db.query(IndicatorValue).filter(IndicatorValue.indicator_id == indicator.id).all()
 
-    saved = db.query(EndpointResponseSnapshot).one()
+    saved = db.get(EndpointResponseSnapshot, inputs._snapshot_key(indicator.code))
+    evidence = db.get(EndpointResponseSnapshot, evidence_log.evidence_key(indicator.code))
+    assert evidence.payload[0]["score"] == result["score"]
+    assert evidence.payload[0]["as_of"] == saved.payload["as_of"]
+    assert "quotes" not in saved.payload
     assert saved.payload["stability_score"] == result["score"] == 66.0
     assert saved.cached_at == values[0].timestamp
     assert saved.payload["as_of"] == "2026-05-13T15:30:00Z"
@@ -132,3 +137,44 @@ def test_view_only_slices_charts(monkeypatch, code):
         assert result["as_of"] == stamp.isoformat() and result["stability_score"] == 56
         assert result["stability_history"] == saved.payload["stability_history"][-days:]
         assert len(result["stability_history"]) == days
+
+
+@pytest.mark.parametrize("code", evidence_log.CODES)
+def test_publication_evidence_is_bounded_atomic_and_preserves_exclusions(monkeypatch, code):
+    monkeypatch.setattr(evidence_log, "LIMIT", 2)
+    db = _build_test_session(monkeypatch)()
+    first = datetime(2026, 12, 1, 15)
+    key = evidence_log.evidence_key(code)
+    quote = {"code": "A", "ticker": "A=F", "status": "ok", "current_price": 20.5}
+    missing = {"code": "B", "status": "missing", "reason": "duplicate history"}
+
+    def log(day):
+        stamp = first + timedelta(days=day)
+        quote["last_close_date"] = stamp.date().isoformat()
+        data = {"as_of": stamp.isoformat() + "Z", "stability_score": 55,
+                "availability": {"missing_symbols": [missing]}}
+        if code == "ENERGY_STABILITY":
+            data["symbols"] = [quote]
+            data["availability"]["available_count"] = 1
+        else:
+            data["availability"].update(symbols=[quote, missing], available_symbol_count=1)
+        evidence_log.record_publication(db, code, stamp, data)
+
+    log(0)
+    db.rollback()
+    assert db.get(EndpointResponseSnapshot, key) is None
+    for day in [0, 1, 2, 2]:
+        log(day)
+        db.commit()
+    rows = db.get(EndpointResponseSnapshot, key).payload
+    assert len(rows) == 2
+    summary = evidence_log.summarize(rows)
+    assert summary["span_hours"] == 24
+    assert summary["exclusions"] == {"B": 2}
+    assert not summary["issues"]
+    rows[0]["quotes"][0]["current_price"] = -1
+    assert evidence_log.summarize(rows)["issues"] == [[rows[0]["as_of"], "A"]]
+    log(20)
+    db.commit()
+    assert len(db.get(EndpointResponseSnapshot, key).payload) == 1
+    db.close()

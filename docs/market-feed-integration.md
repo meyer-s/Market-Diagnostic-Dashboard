@@ -24,6 +24,18 @@ git rev-parse 'origin/codex/market-feed-integrity-20261230^{tree}'
 - Check the dollar ratio against the [H.10 publication schedule](https://www.federalreserve.gov/releases/h10/). The money proxy uses [US weekly M2](https://fred.stlouisfed.org/series/WM2NS) and [OECD M3](https://www.oecd.org/en/data/indicators/broad-money-m3.html) for EA20, Japan and the UK. It compares the latest complete month to the same month a year earlier at fixed approximate exchange rates. The age limit is 62 days after month end.
 - Verify Fed Rate Path stays out of navigation until there are completed observations. The GLD summary describes the most recent chain check for up to 15 minutes. Verify that missing quote times cannot support a usable pricing indication.
 
+## Commodity publication review
+
+Each successful scheduled Energy and Agriculture publication records the prices, symbols, quote dates, exclusions and score in the same database transaction. The internal record holds up to 192 distinct observation timestamps per market over the most recent 14 days. It starts at deployment. No historical prices are reconstructed for this record.
+
+Run the following inside the backend container for a read-only summary.
+
+~~~sh
+python -m app.services.feed_evidence
+~~~
+
+Allow at least 168 hours between the first and last observations. Check the expected publication times, investigate gaps and review all exclusions. The mechanical checks cover missing dates, stale or nonpositive prices, duplicate tickers, coverage differences and excluded inputs that were also displayed. Compare questionable readings with independent sources. A clean summary alone cannot prove ticker identity or continuous service.
+
 ## Daily close comparisons
 
 - Compare prior sessions only, using the next scheduled import in New York time. A same-day reading stays pending until the next day. A missed check may leave an observation unchecked. Check the reference coverage after a holiday or outage.

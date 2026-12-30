@@ -36,6 +36,8 @@ from app.services.ingestion.yahoo_client import YahooClient, YahooClientError, d
 # ---------------------------------------------------------------------------
 
 LOOKBACK_WINDOWS: Tuple[int, ...] = (5, 20, 60, 120)
+_MIN_CLOSES = 30
+_MAX_CLOSE_AGE_DAYS = 7
 
 GROUP_WEIGHTS: Dict[str, float] = {
     "crude": 40.0,
@@ -296,8 +298,8 @@ def fetch_energy_futures_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dic
                 continue
             except (ValueError, TypeError, OSError):
                 continue
-            if len(series) < 30:
-                reasons[code] = "fewer than 30 closes"
+            if len(series) < _MIN_CLOSES:
+                reasons[code] = f"fewer than {_MIN_CLOSES} closes"
                 continue
             candidates[code] = series
             chosen[code] = ticker
@@ -307,8 +309,8 @@ def fetch_energy_futures_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dic
                 reasons[code] = f"outside {low:g}–{high:g} {instrument.unit} validation range"
             elif series.index[-1].date() > now.date():
                 reasons[code] = "future close date"
-            elif (now.date() - series.index[-1].date()).days > 7:
-                reasons[code] = "last close over 7 days old"
+            elif (now.date() - series.index[-1].date()).days > _MAX_CLOSE_AGE_DAYS:
+                reasons[code] = f"last close over {_MAX_CLOSE_AGE_DAYS} days old"
             else:
                 if not valid.all():
                     # A remote outlier must not suppress valid current prices.
@@ -520,131 +522,66 @@ def fetch_generation_mix() -> Dict[str, Any]:
 # Scoring and composite
 # ---------------------------------------------------------------------------
 
-def _build_composite_history(
+def _weighted_group_score(values: Dict[str, float], weights: Dict[str, float]) -> Optional[float]:
+    total = 0.0
+    weighted = 0.0
+    for group, value in values.items():
+        share = weights.get(group, 0.0) / 100.0
+        weighted += value * share
+        total += share
+    return round(weighted / total, 2) if total > 0 else None
+
+
+def _build_score_histories(
     series_map: Dict[str, pd.Series],
     symbol_data: Dict[str, Dict[str, Any]],
     weights: Dict[str, float],
     days: int,
-) -> List[Dict[str, Any]]:
-    """Build vectorized daily composite-score history."""
-    frames = {code: s for code, s in series_map.items() if code in symbol_data}
-    if not frames:
-        return []
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Replay each contract on its own calendar, then align completed scores."""
+    prices = {code: s.dropna().sort_index() for code, s in series_map.items() if code in symbol_data}
+    sessions = pd.DatetimeIndex(sorted({d for series in prices.values() for d in series.index})[-days:])
+    if sessions.empty:
+        return [], []
 
-    df = pd.DataFrame(frames).sort_index()
-    df = df.dropna(how="all").tail(days + 120)
-    if len(df) < 25:
-        return []
-
-    score_cols: Dict[str, pd.Series] = {}
-    for code, col in df.items():
-        pct_5   = col.pct_change(5)   * 100.0
-        pct_20  = col.pct_change(20)  * 100.0
-        pct_60  = col.pct_change(60)  * 100.0
-        pct_120 = col.pct_change(120) * 100.0
-
-        avail_w = (
-            0.35 * pct_5.notna().astype(float) +
-            0.30 * pct_20.notna().astype(float) +
-            0.20 * pct_60.notna().astype(float) +
-            0.15 * pct_120.notna().astype(float)
-        )
-        blended = (
-            0.35 * pct_5.fillna(0) +
-            0.30 * pct_20.fillna(0) +
-            0.20 * pct_60.fillna(0) +
-            0.15 * pct_120.fillna(0)
-        )
-        blended_norm = blended.div(avail_w.replace(0, np.nan))
-        score = (50.0 + 45.0 * np.tanh(blended_norm / 12.0)).clip(0, 100)
-        score_cols[code] = score
-
-    score_df = pd.DataFrame(score_cols)
-
-    # Aggregate by group then weight groups
-    group_frames: Dict[str, pd.DataFrame] = {}
-    for code in score_cols:
-        grp = symbol_data[code]["group"]
-        group_frames.setdefault(grp, []).append(score_df[code])  # type: ignore[arg-type]
-
-    composite = pd.Series(0.0, index=score_df.index)
-    total_w = 0.0
-    for grp, cols in group_frames.items():
-        w = weights.get(grp, 0.0)
-        if w <= 0:
+    scores = {}
+    for code, series in prices.items():
+        if len(series) < _MIN_CLOSES:
             continue
-        grp_mean = pd.concat(cols, axis=1).mean(axis=1)
-        composite += grp_mean * (w / 100.0)
-        total_w += w / 100.0
+        # Keep the full lookback in observations, even for a sparse contract.
+        window = series.tail(days + max(LOOKBACK_WINDOWS))
+        returns = window.pct_change(fill_method=None)
+        moves = {f"{n}d": window.pct_change(n, fill_method=None) * 100 for n in LOOKBACK_WINDOWS}
+        frame = pd.DataFrame(moves)
+        frame["vol"] = returns.rolling(60, min_periods=2).std(ddof=0) * (252.0 ** 0.5) * 100
+        frame = frame.iloc[_MIN_CLOSES - 1:]
+        values = []
+        for row in frame.itertuples(index=False, name=None):
+            changes = {key: _safe_float(value) for key, value in zip(moves, row[:-1])}
+            momentum = normalize_score(changes)
+            stability = stability_from_changes_and_volatility(changes, _safe_float(row[-1]))
+            values.append((round(momentum, 2), round(stability, 2)))
+        # Apply the headline's age limit to the last computed score. A closed
+        # market never creates a zero return or advances a volatility window.
+        scores[code] = pd.DataFrame(values, index=frame.index).reindex(
+            sessions, method="ffill", tolerance=pd.Timedelta(days=_MAX_CLOSE_AGE_DAYS)
+        ).to_numpy()
 
-    if total_w > 0:
-        composite = composite / total_w
-
-    composite = composite.dropna().tail(days)
-    return [
-        {"date": str(idx.date()), "value": round(float(v), 2)}
-        for idx, v in composite.items()
-        if not np.isnan(v)
-    ]
-
-
-def _build_stability_history(
-    series_map: Dict[str, pd.Series],
-    symbol_data: Dict[str, Dict[str, Any]],
-    weights: Dict[str, float],
-    days: int,
-) -> List[Dict[str, Any]]:
-    frames = {code: s for code, s in series_map.items() if code in symbol_data}
-    if not frames:
-        return []
-
-    df = pd.DataFrame(frames).sort_index().dropna(how="all").tail(days + 130)
-    if len(df) < 25:
-        return []
-
-    score_cols: Dict[str, pd.Series] = {}
-    weight_items = ((5, 0.35), (20, 0.30), (60, 0.20), (120, 0.15))
-    for code, col in df.items():
-        pct_moves = {lookback: col.pct_change(lookback).abs() * 100.0 for lookback, _ in weight_items}
-        availability = sum(weight * pct_moves[lookback].notna().astype(float) for lookback, weight in weight_items)
-        blended_abs = sum(weight * pct_moves[lookback].fillna(0.0) for lookback, weight in weight_items)
-        blended_abs = blended_abs.div(availability.replace(0, np.nan))
-        move_score = (100.0 - 90.0 * np.tanh(blended_abs / 12.0)).clip(0, 100)
-
-        daily_returns = col.pct_change().fillna(0.0)
-        rolling_vol = daily_returns.rolling(60, min_periods=10).std(ddof=0) * (252.0 ** 0.5) * 100.0
-        vol_score = (100.0 - 100.0 * np.tanh(rolling_vol / 35.0)).clip(0, 100)
-
-        score_cols[code] = 0.8 * move_score + 0.2 * vol_score
-
-    if not score_cols:
-        return []
-
-    score_df = pd.DataFrame(score_cols)
-    group_frames: Dict[str, pd.DataFrame] = {}
-    for code in score_cols:
-        grp = symbol_data[code]["group"]
-        group_frames.setdefault(grp, []).append(score_df[code])  # type: ignore[arg-type]
-
-    composite = pd.Series(0.0, index=score_df.index)
-    total_w = 0.0
-    for grp, cols in group_frames.items():
-        w = weights.get(grp, 0.0)
-        if w <= 0:
-            continue
-        grp_mean = pd.concat(cols, axis=1).mean(axis=1)
-        composite += grp_mean * (w / 100.0)
-        total_w += w / 100.0
-
-    if total_w > 0:
-        composite = composite / total_w
-
-    composite = composite.dropna().tail(days)
-    return [
-        {"date": str(idx.date()), "value": round(float(v), 2)}
-        for idx, v in composite.items()
-        if not np.isnan(v)
-    ]
+    momentum_points, stability_points = [], []
+    for i, session in enumerate(sessions):
+        groups = {}
+        for code, rows in scores.items():
+            if np.isfinite(rows[i]).all():
+                groups.setdefault(symbol_data[code]["group"], []).append(rows[i])
+        for col, points in enumerate((momentum_points, stability_points)):
+            group_scores = {
+                group: round(mean(float(pair[col]) for pair in pairs), 2)
+                for group, pairs in groups.items()
+            }
+            value = _weighted_group_score(group_scores, weights)
+            if value is not None:
+                points.append({"date": str(session.date()), "value": value})
+    return momentum_points, stability_points
 
 
 def _build_alt_comparison(
@@ -973,35 +910,14 @@ def _build_energy_view(
     # Composite score (weighted sum of group means). Applying the full group
     # weight to every member overweights groups with multiple symbols and makes
     # the latest value incomparable with the correctly grouped history.
-    composite_score = None
-    if effective_weights and groups:
-        weighted_sum = 0.0
-        total_w = 0.0
-        for grp, data in groups.items():
-            w = effective_weights.get(grp, 0.0)
-            weighted_sum += data["group_composite"] * (w / 100.0)
-            total_w += w / 100.0
-        composite_score = round(weighted_sum / total_w if total_w > 0 else 50.0, 2)
+    composite_score = _weighted_group_score(
+        {group: item["group_composite"] for group, item in groups.items()}, effective_weights
+    )
+    stability_score = _weighted_group_score(
+        {group: item["group_stability"] for group, item in groups.items()}, effective_weights
+    )
 
-    stability_score = None
-    if effective_weights and groups:
-        weighted_sum = 0.0
-        total_w = 0.0
-        for grp, data in groups.items():
-            w = effective_weights.get(grp, 0.0)
-            weighted_sum += data["group_stability"] * (w / 100.0)
-            total_w += w / 100.0
-        stability_score = round(weighted_sum / total_w if total_w > 0 else 50.0, 2)
-
-    history = _build_composite_history(series_map, symbol_data, effective_weights, days)
-    stability_history = _build_stability_history(series_map, symbol_data, effective_weights, days)
-    # Per-contract calendars can differ. At the current endpoint, use the same
-    # per-contract lookbacks and rounded group scores as the headline.
-    if series_map:
-        last_session = max(str(series.index[-1].date()) for series in series_map.values())
-        for points, score in ((history, composite_score), (stability_history, stability_score)):
-            if points and points[-1]["date"] == last_session:
-                points[-1]["value"] = score
+    history, stability_history = _build_score_histories(series_map, symbol_data, effective_weights, days)
     alt_comparison = _build_alt_comparison(alt_series, days)
     biofuel_comparison = _build_indexed_history(series_map, ("RB", "HO", "EH", "ZL"), days)
     radar_history = _build_radar_history(series_map)

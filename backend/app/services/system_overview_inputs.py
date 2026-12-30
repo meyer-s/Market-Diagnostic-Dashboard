@@ -8,6 +8,7 @@ from math import isfinite
 
 from app.models.endpoint_response_snapshot import EndpointResponseSnapshot
 from app.services.endpoint_response_cache import load_response_snapshot, MAX_SNAPSHOT_BYTES
+from app.services.feed_evidence import record_publication
 from app.services.freshness import assess_freshness
 from typing import Any, Dict, List, Optional
 
@@ -316,6 +317,7 @@ def publish_page_input(db, code, backfill_days):
     if len(json.dumps(data, allow_nan=False).encode()) > MAX_SNAPSHOT_BYTES:
         raise ValueError(f"Snapshot too large for {code}")
     db.merge(EndpointResponseSnapshot(cache_key=key, cached_at=stamp, payload=data))
+    record_publication(db, code, stamp, data)
     latest = _build_status(_PAGE_INPUTS_BY_CODE[code], score, data["as_of"])
     history = []
     if backfill_days:

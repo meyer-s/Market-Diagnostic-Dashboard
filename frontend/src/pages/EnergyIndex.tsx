@@ -518,7 +518,10 @@ function CompositeHistoryChart({ history, surfaceClassName = "surface-card" }: {
   const yMax = Math.min(100, Math.ceil(maxScore * 1.02));
   return (
     <div className={`${surfaceClassName} self-start p-3 sm:p-4`}>
-      <CardHeader kicker="Energy Stability Score" title="Stability history" tooltipText="Market stability over the selected lookback window. Higher means the complex is absorbing large moves cleanly; lower means absolute moves and volatility are destabilizing the market." />
+      <CardHeader kicker="Energy Stability Score" title="Stability history" tooltipText="Higher scores indicate smaller price moves and lower volatility. Each contract needs 30 closes. Its last score stays eligible for up to seven calendar days." />
+      <p className="mb-3 text-xs leading-5 text-stealth-300">
+        Recalculated using each contract’s trading days. A missing price leaves its last score in place for up to seven calendar days.
+      </p>
       <div className="h-44">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <LineChart

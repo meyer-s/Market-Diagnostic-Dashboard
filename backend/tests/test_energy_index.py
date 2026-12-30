@@ -156,3 +156,35 @@ def test_second_worker_reuses_validated_snapshot(monkeypatch):
     second = energy.calculate_energy_index(365)
     for field in ["as_of", "symbols", "stability_score", "composite_score"]:
         assert first[field] == second[field]
+
+
+@pytest.mark.parametrize("gap", [1, 4, 8])
+def test_energy_calendar_gaps_replay_the_headline_at_each_session(gap):
+    # The other market keeps trading while soybean oil pauses.
+    oil = _series([70.0 + i / 10 for i in range(240)])
+    soy = _series([34.0 + (i % 12) * 0.9 + i / 20 for i in range(240)])
+    soy = soy.drop(soy.index[148:148 + gap])
+    prices = {"CL": oil, "ZL": soy}
+    meta = {"CL": {"group": "crude"}, "ZL": {"group": "biofuels"}}
+    histories = energy._build_score_histories(prices, meta, energy.GROUP_WEIGHTS, 120)
+    assert all(len(points) == 120 for points in histories)
+    for pos in [147, 148, 147 + gap, 148 + gap, 166, 199, 237]:
+        day = oil.index[pos]
+        available = {code: s.loc[:day] for code, s in prices.items()
+                     if (day - s.loc[:day].index[-1]).days <= 7}
+        reference = energy._build_energy_view(90, day.to_pydatetime(), available, [], [], {}, {})
+        for points, key in zip(histories, ("composite_score", "stability_score")):
+            row = next(row for row in points if row["date"] == str(day.date()))
+            assert row["value"] == reference[key]
+
+
+def test_sparse_contract_has_no_score_before_minimum_history_and_no_future_prices():
+    prices = _series([40.0 + (i % 8) for i in range(180)])
+    meta = {"ZL": {"group": "biofuels"}}
+    first = energy._build_score_histories({"ZL": prices.iloc[:150]}, meta, energy.GROUP_WEIGHTS, 180)
+    revised = prices.copy()
+    revised.iloc[150:] *= 2
+    second = energy._build_score_histories({"ZL": revised}, meta, energy.GROUP_WEIGHTS, 180)
+    for earlier, later in zip(first, second):
+        assert earlier[0]["date"] == str(prices.index[29].date())
+        assert earlier == later[:len(earlier)]
