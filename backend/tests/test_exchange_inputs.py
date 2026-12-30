@@ -1,87 +1,64 @@
-"""Only complete, date-aligned breadth observations can reach exchange charts."""
+"""The overview consumes validated observations only, with no proxy symbols."""
 from datetime import datetime, timezone
 
-import pandas as pd
 import pytest
 
-from app.api import market_internals as m
+from app.api import market_internals as api
+from app.services.exchange_reports import completed_sessions
 
 
-def sample(days=24):
-    today = datetime.now(timezone.utc).date()
-    dates = pd.bdate_range(end=today, periods=days)
-    return pd.DataFrame({
-        "^ADVNQ": 450, "^DECLQ": 410, "^UVOLQ": 3030000, "^DVOLQ": 2010000,
-        "^NAHGH": 12, "^NALOW": 0,
-    }, index=dates)
+def data():
+    sessions = completed_sessions(datetime(2026, 12, 30, 17, tzinfo=timezone.utc), 90)[-40:]
+    row = dict(advancing=90, declining=50, volume_advancing=4000, volume_declining=1000,
+               new_highs=10, new_lows=0, listed=160)
+    return dict(window_days=90, sessions=sessions,
+                directory=[dict(date=sessions[-1], **{k: {"issues": 160} for k, _ in api.EXCHANGES.values()})],
+                breadth=[dict(date=d, **{k: row.copy() for k, _ in api.EXCHANGES.values()}) for d in sessions])
 
 
-def bucket(frame):
-    return m._build_bucket_from_breadth_symbols("nsdq", "Nasdaq", 90, 1000, frame)
+def test_all_six_measurements_for_twenty_shared_dates_including_latest():
+    payload = data()
+    payload["breadth"] = payload["breadth"][-20:]
+    view = api.overview(payload)
+    assert view["data_quality"]["representative"]
+    assert len(view["history"]) == 20
+    assert view["composite"]["advancing"] == 270
+    assert view["composite"]["new_lows"] == 0
+    assert view["composite"]["participation_pct"] == 87.5
+    assert view["composite"]["volume_advancing_pct"] == 80
+    assert view["composite"]["volume_declining"] == 3000
+    assert view["composite"]["date"] == "2026-12-29"
+    assert view["composite"]["universe_size"] == 480
 
 
-def test_exclude_unrelated_yahoo_symbols_and_block_nyse(monkeypatch):
-    batch = []
-    monkeypatch.setattr(m, "_download_breadth_close", lambda symbols: batch.extend(symbols))
-    monkeypatch.setattr(m, "_fetch_exchange_universe", lambda: {k: [] for k in ("nyse", "amex", "nsdq")})
-    monkeypatch.setattr(m, "_cached_by_days", {})
-    overview = m._build_market_internals_overview(90, None)
-    assert "^ADVNQ" in batch and "^ADVA" in batch
-    assert not {"^NYL", "^DVOL", "^ADVN"}.intersection(batch)
-    assert overview["exchanges"]["nyse"]["unavailable_reason"] == "unverified_declining_volume"
-    assert not overview["history"] and not overview["data_quality"]["cacheable"]
-    frame = sample()
-    for symbol in ("^ADVN", "^DECL", "^UVOL", "^DVOL", "^NYHGH", "^NYL"):
-        frame[symbol] = 42
-    assert m._build_bucket_from_breadth_symbols("nyse", "NYSE", 90, 1000, frame) is None
+@pytest.mark.parametrize("key,market", [(k, v[0]) for k, v in api.EXCHANGES.items()])
+@pytest.mark.parametrize("metric", api.METRICS)
+def test_one_missing_latest_measurement_blocks_that_exchange_and_composite(key, market, metric):
+    payload = data()
+    payload["breadth"][-1][market][metric] = None
+    view = api.overview(payload)
+    assert view["data_quality"]["exchange_history_coverage"] == 2
+    assert view["data_quality"]["status"] == "partial"
+    assert not view["history"] and not view["data_quality"]["cacheable"]
+    for bucket in (view["exchanges"][key], view["composite"]):
+        assert all(bucket[k] is None for k in api.METRICS)
+        assert bucket["source"] == "unavailable" and bucket["participation_pct"] is None
 
 
-def test_reported_zero_distinguished_from_missing_counts():
-    frame = sample()
-    frame.loc[frame.index[-2], "^NALOW"] = float("nan")
-    actual = bucket(frame)
-    assert len(actual["history"]) == 23
-    assert actual["new_lows"] == 0 and actual["new_highs"] == 12
-    assert actual["participation_pct"] == 86
-    assert actual["history"][-2]["date"] == frame.index[-3].date().isoformat()
-    assert bucket(frame.drop(columns="^NAHGH")) is None
-    assert bucket(frame.iloc[-20:]) is None
+def test_twenty_dates_per_market_but_only_one_shared_session():
+    payload = data()
+    for i, day in enumerate(payload["breadth"][:-1]):
+        del day["american" if i < 20 else "nyse"]
+    view = api.overview(payload)
+    assert view["data_quality"]["exchange_history_coverage"] == 3
+    assert view["composite"]["source"] == "unavailable"
+    assert not view["history"] and not view["data_quality"]["representative"]
 
 
-@pytest.mark.parametrize("symbol,value", [
-    ("^NALOW", float("nan")), ("^NAHGH", -1), ("^DECLQ", 35.1773),
-    ("^ADVNQ", 900), ("^DVOLQ", float("inf")),
-])
-def test_latest_readings_must_be_complete_and_plausible(symbol, value):
-    frame = sample()
-    frame = frame.astype(float)
-    frame.loc[frame.index[-1], symbol] = value
-    assert bucket(frame) is None
-
-
-@pytest.mark.parametrize("offset", [-14, 14])
-def test_reject_old_and_future_exchange_counts(offset):
-    frame = sample()
-    frame.index += pd.Timedelta(days=offset)
-    assert bucket(frame) is None
-
-
-@pytest.mark.parametrize("aligned", [False, True])
-def test_combined_latest_requires_one_date_across_all_exchanges(monkeypatch, aligned):
-    frame = sample()
-    buckets = {k: bucket(frame) for k in ("nyse", "amex", "nsdq")}
-    if not aligned:
-        buckets["amex"] = bucket(frame.iloc[:-1])
-    monkeypatch.setattr(m, "_cached_by_days", {})
-    monkeypatch.setattr(m, "_fetch_exchange_universe", lambda: {k: ["x"] * 1000 for k in buckets})
-    monkeypatch.setattr(m, "_download_breadth_close", lambda symbols: frame)
-    monkeypatch.setattr(m, "_build_bucket_from_breadth_symbols", lambda key, *a, **kw: buckets[key])
-    monkeypatch.setattr(m, "store_response_snapshot", lambda *a, **kwargs: None)
-    data = m._build_market_internals_overview(90, None)
-    assert data["data_quality"]["cacheable"] is aligned
-    assert bool(data["history"])
-    if aligned:
-        assert data["composite"]["date"] == frame.index[-1].date().isoformat()
-        assert data["composite"]["advancing"] == 1350
-    else:
-        assert data["composite"]["source"] == "unavailable"
+def test_old_results_cannot_masquerade_as_latest_observation():
+    payload = data()
+    payload["breadth"].pop()
+    payload["directory"].clear()
+    view = api.overview(payload)
+    assert view["composite"]["universe_size"] is None
+    assert not view["history"] and not view["data_quality"]["exchange_history_coverage"]

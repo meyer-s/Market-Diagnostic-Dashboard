@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import ExchangeBreadth, { type BreadthDay } from "./ExchangeBreadth";
 import ExchangeCoverage, { type Directory, type Consolidated } from "./ExchangeCoverage";
 import ListingBreadth, { type Samples } from "./ListingBreadth";
 import { useApi } from "../hooks/useApi";
@@ -20,6 +21,7 @@ export type ExchangeReport = {
   sessions: string[];
   window_days: number;
   samples?: Samples;
+  breadth?: BreadthDay[];
   directory?: Directory[];
   consolidated?: Consolidated[];
   issues: Series<Count | Gap>;
@@ -190,6 +192,7 @@ export default function ExchangeHistory({ days }: { days: number }) {
       <button className="underline" type="button" onClick={refetch}>Retry reports</button></p>;
   }
   return <>
+    {data.breadth && <ExchangeBreadth key={days} history={data.breadth} sessions={data.sessions} />}
     <ExchangeCoverage directory={data.directory} consolidated={data.consolidated} sessions={data.sessions} />
     {(data.issues.latest || data.venues.latest) && <ExchangePanels data={data} />}
     {data.samples && <ListingBreadth samples={data.samples} sessions={data.sessions} />}

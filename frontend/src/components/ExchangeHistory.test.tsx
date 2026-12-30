@@ -34,6 +34,23 @@ const example: ExchangeReport = {
 afterEach(cleanup);
 
 describe("exchange reports", () => {
+  it("distinguishes withheld directions and records from measured zeros on each session", () => {
+    const full = { listed: 99, pairs: 99, ranges: 99, volume_advancing: 1000, volume_declining: 0,
+      new_highs: 1, new_lows: 0 };
+    const history = [{ date, nyse: full, american: { ...full, ranges: 70 },
+      nasdaq: { ...full, pairs: 80, ranges: 50, volume_advancing: null } }];
+    api.mockReturnValue({ data: { ...example, breadth: history } });
+    render(<ExchangeHistory days={90} />);
+    const nyse = within(screen.getByLabelText("NYSE price coverage"));
+    expect(nyse.getAllByText("0")).toHaveLength(2);
+    expect(nyse.getByText("1,000")).toBeDefined();
+    expect(within(screen.getByLabelText("NYSE American price coverage")).getAllByText("Withheld")).toHaveLength(2);
+    expect(within(screen.getByLabelText("Nasdaq price coverage")).getAllByText("Withheld")).toHaveLength(4);
+    fireEvent.change(screen.getByLabelText("Session"), { target: { value: "2026-12-24" } });
+    expect(screen.getByText(/No coverage check for 2026-12-24/)).toBeDefined();
+    expect(screen.queryByLabelText("NYSE price coverage")).toBeNull();
+  });
+
   it("keeps the issue date separate from venue dates, preserving gaps and genuine zeros", () => {
     render(<ExchangePanels data={example} />);
     const panel = within(screen.getByRole("region", { name: "Nasdaq listed issues" }));

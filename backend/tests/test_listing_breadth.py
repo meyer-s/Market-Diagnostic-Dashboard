@@ -125,6 +125,7 @@ def test_scheduler_skips_current_and_unseeded_markets_and_stops_on_rate_limit(mo
     monkeypatch.setattr(b, "datetime", SimpleNamespace(now=lambda _: NOW))
     monkeypatch.setattr(b, "scheduler_job_lock", lambda _: nullcontext(True))
     monkeypatch.setattr(b, "_listings", lambda: {m: {} for m in b.MARKETS})
+    monkeypatch.setattr("app.services.exchange_breadth.pending", lambda *_: False)
     saved = {b.snapshot_key(m): SimpleNamespace(payload={"last": day})
              for m, day in [("N", "2026-12-30"), ("Q", "2026-12-29")]}
     monkeypatch.setattr(b, "load_response_snapshot", saved.get)

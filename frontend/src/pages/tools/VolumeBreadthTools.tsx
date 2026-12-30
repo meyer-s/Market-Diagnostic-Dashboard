@@ -97,6 +97,7 @@ const hasRenderableExchange = (bucket: BreadthBucket | undefined) =>
   Boolean(
     bucket &&
       bucket.source !== "unavailable" &&
+      [bucket.volume_advancing, bucket.volume_declining, bucket.new_highs, bucket.new_lows].every(Number.isFinite) &&
       bucket.advancing + bucket.declining > 0 &&
       Number.isFinite(bucket.advancing_pct) &&
       Number.isFinite(bucket.declining_pct) &&
@@ -617,6 +618,7 @@ export default function VolumeBreadthTools() {
             )}
           </section>
 
+          {(renderableExchanges.length > 0 || data.exchanges.nyse?.unavailable_reason !== "incomplete_exchange_history") &&
           <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-3">
             {EXCHANGES.map(({ key, name }) =>
               hasRenderableExchange(data.exchanges[key]) ? (
@@ -641,7 +643,7 @@ export default function VolumeBreadthTools() {
                 </section>
               ),
             )}
-          </div>
+          </div>}
 
           <section className="surface-card-strong p-4 sm:p-5" aria-labelledby="breadth-methodology">
             <h2 id="breadth-methodology" className="text-base font-semibold text-stealth-100">
@@ -650,9 +652,9 @@ export default function VolumeBreadthTools() {
             <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-stealth-300">
               <li>Exchange universes come from Nasdaq symbol-directory files refreshed daily.</li>
               <li>
-                The combined view needs at least 20 dates per exchange with advancing and declining stocks,
-                up and down volume, and new highs and lows. The latest date must include all
-                six readings and be at most seven days old.
+                The combined view needs at least 20 shared dates including the latest completed session.
+                Each exchange must have advances, declines, up and down volume, and 52-week highs and lows
+                on those dates.
               </li>
               <li>
                 Participation is the number of advancing and declining stocks divided by
@@ -662,8 +664,7 @@ export default function VolumeBreadthTools() {
                 A/D pace counts advancing stocks minus declining stocks.
               </li>
               <li>
-                Exchange aggregates are marked partial. Missing readings in these charts are never counted
-                as zero.
+                Only verified exchange totals enter the combined view. Missing readings stay blank.
               </li>
             </ol>
           </section>

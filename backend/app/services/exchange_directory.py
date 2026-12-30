@@ -13,6 +13,7 @@ from app.services.freshness import ET
 from app.services.scheduler_lock import scheduler_job_lock
 
 KEY = "exchange-directory:v1:daily"
+ROSTER_KEY = "exchange-roster:v1:latest"
 FILES = ("nasdaqlisted", "otherlisted", "nasdaqtraded")
 SOURCE = "https://www.nasdaqtrader.com/dynamic/SymDir/{}.txt"
 MARKETS = {"N": "nyse", "A": "american", "Q": "nasdaq"}
@@ -83,6 +84,22 @@ def directory_row(files, day, now):
     return row
 
 
+def roster(files, row):
+    """Use only with the same files already cross-checked by directory_row."""
+    groups = {code: {} for code in MARKETS}
+    text = files["nasdaqtraded"].decode("utf-8-sig")
+    for item in csv.DictReader(io.StringIO(text), delimiter="|"):
+        code = item.get("Listing Exchange")
+        if item.get("Test Issue") == "N" and code in groups:
+            name = (item.get("Security Name") or "").strip()
+            if not name:
+                return None
+            groups[code][item["Symbol"].strip()] = name
+    if any(len(groups[c]) != row[m]["issues"] for c, m in MARKETS.items()):
+        return None
+    return dict(date=row["date"], **groups)
+
+
 def refresh_exchange_directory():
     now = datetime.now(timezone.utc)
     day = now.astimezone(ET).date().isoformat()
@@ -104,6 +121,9 @@ def refresh_exchange_directory():
             if any(abs(row[m]["issues"] / last[m]["issues"] - 1) > .10 for m in MARKETS.values()):
                 log.warning("Directory size changed by over 10 percent. Retained earlier observations.")
                 return
+        current = roster(files, row)
+        if current:
+            store_response_snapshot(ROSTER_KEY, current)
         store_response_snapshot(KEY, {**previous, day: row})
 
 

@@ -165,14 +165,10 @@ def history_sessions(now):
     return [day.date().isoformat() for day, close in calendar.closes.items() if close <= now][-502:]
 
 
-def collect(market, saved, listings, now):
-    """Use the same daily feed across the entire lookback, including split adjustments."""
+def daily_histories(market, symbols):
     histories = {}
     failures = 0
-    members = saved["members"]
-    for symbol, name in members.items():
-        if listings.get(symbol) != name:
-            continue
+    for symbol in symbols:
         try:
             provider = yf.Ticker(symbol)
             frame = provider.history(period="2y", interval="1d", auto_adjust=False, actions=True,
@@ -196,6 +192,14 @@ def collect(market, saved, listings, now):
                 raise RuntimeError("Daily history provider unavailable")
         finally:
             time.sleep(1)
+    return histories
+
+
+def collect(market, saved, listings, now, histories=None):
+    """Use one daily feed across the lookback, including split adjustments."""
+    members = saved["members"]
+    histories = {} if histories is None else histories
+    histories.update(daily_histories(market, [s for s, name in members.items() if listings.get(s) == name]))
     fresh = reconstruct(market, members, histories, history_sessions(now), now.astimezone(ET).date())
     fresh.update(eligible=saved["eligible"], selected=saved["selected"])
     start = completed_sessions(now)[0]
@@ -211,6 +215,8 @@ def snapshot_key(market):
 
 def refresh_listing_breadth(*, bootstrap=False):
     """One throttled pass after the close. A second attempt skips published markets."""
+    from app.services.exchange_breadth import pending, record
+
     now = datetime.now(timezone.utc)
     with scheduler_job_lock("listing_breadth") as locked:
         if not locked:
@@ -223,7 +229,8 @@ def refresh_listing_breadth(*, bootstrap=False):
         for market in MARKETS:
             key = snapshot_key(market)
             saved = load_response_snapshot(key)
-            if saved and (bootstrap or saved.payload["last"] >= sessions[-1]):
+            published = bool(saved and saved.payload["last"] >= sessions[-1])
+            if saved and (bootstrap or (published and not pending(market, sessions[-1]))):
                 continue
             if not saved and not bootstrap:
                 continue
@@ -233,8 +240,16 @@ def refresh_listing_breadth(*, bootstrap=False):
             prior = saved.payload if saved else dict(members=select_members(names), eligible=len(names),
                                                      selected=today, history=[], last="")
             try:
-                updated = collect(market, prior, names, now)
-                store_response_snapshot(key, updated)
+                histories = {}
+                if published:
+                    # Recheck a late directory without replacing the published sample.
+                    symbols = [s for s, n in prior["members"].items() if names.get(s) == n]
+                    histories = daily_histories(market, symbols)
+                else:
+                    updated = collect(market, prior, names, now, histories)
+                    store_response_snapshot(key, updated)
+                record(market, {s: n.strip() for s, n in prior["members"].items()},
+                       histories, history_sessions(now))
             except (yf.exceptions.YFRateLimitError, RuntimeError) as exc:
                 log.warning("Listing samples paused (%s)", type(exc).__name__)
                 return

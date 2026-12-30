@@ -423,7 +423,7 @@ def start_scheduler():
     if scheduler.get_job("listing_breadth") is None:
         scheduler.add_job(
             scheduled_listing_breadth_job,
-            CronTrigger(day_of_week="mon-fri", hour="18,21", minute=25, timezone="America/New_York"),
+            CronTrigger(day_of_week="mon-fri", hour="19,23", minute=5, timezone="America/New_York"),
             id="listing_breadth", name="Completed listing samples",
             replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=900,
         )

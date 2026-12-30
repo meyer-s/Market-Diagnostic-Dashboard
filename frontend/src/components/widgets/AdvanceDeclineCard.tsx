@@ -15,6 +15,7 @@ import { CHART_MARGIN } from "../../utils/chartUtils";
 
 interface BreadthBucket {
   label: string;
+  source?: string;
   advancing: number;
   declining: number;
   advancing_pct: number;
@@ -144,10 +145,10 @@ export default function AdvanceDeclineCard({ trendPeriod = 90 }: AdvanceDeclineC
   const exchangeName = selectedExchange === "amex" ? "AMEX" : selectedExchange === "nyse" ? "NYSE" : "NSDQ";
   const exchangeSubtitle =
     selectedExchange === "amex"
-      ? "American Stock Exchange"
+      ? "NYSE American"
       : selectedExchange === "nyse"
       ? "New York Stock Exchange"
-      : "NASDAQ Composite";
+      : "Nasdaq-listed issues";
 
   return (
     <div className="primary-card p-3 sm:p-6">
@@ -194,6 +195,10 @@ export default function AdvanceDeclineCard({ trendPeriod = 90 }: AdvanceDeclineC
         ))}
       </div>
 
+      {bucket.source === "unavailable" || !Number.isFinite(bucket.volume_advancing)
+        ? <p className="mt-4 text-sm text-stealth-300">Full breadth is unavailable for {exchangeName}.
+          See the daily coverage check for missing histories.</p>
+        : <>
       {history.length > 0 && (
         <div className="h-40 mb-3">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -300,13 +305,16 @@ export default function AdvanceDeclineCard({ trendPeriod = 90 }: AdvanceDeclineC
         </div>
         <div className="stat-card">
           <div className="text-xs uppercase text-stealth-500">All Exchange Composite</div>
+          {Number.isFinite(composite?.advancing_pct) ? <>
           <div className="mt-1 flex items-center justify-between text-xs">
             <span className="text-green-300">A/D {composite.advancing_pct.toFixed(0)}%</span>
             <span className="text-red-300">{composite.declining_pct.toFixed(0)}%</span>
           </div>
           <SplitBar left={composite.advancing_pct} right={composite.declining_pct} />
+          </> : <p className="text-xs text-stealth-300">Unavailable</p>}
         </div>
       </div>
+        </>}
     </div>
   );
 }

@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from types import SimpleNamespace
 
 import pytest
 
@@ -109,11 +108,16 @@ def test_public_read_is_snapshot_only_and_marks_the_gap(monkeypatch):
     assert view["venues"]["latest"] is None
 
 
-def test_american_directory_does_not_count_arca(monkeypatch):
-    monkeypatch.setattr(api, "_listing_cache", {})
-    def get(_, url):
-        body = ("Symbol|Test Issue\nAAA|N" if "nasdaqlisted" in url else
-                "ACT Symbol|Exchange|Test Issue\nBBB|A|N\nCCC|P|N\nDDD|N|N\nEEE|A|Y")
-        return SimpleNamespace(text=body, raise_for_status=lambda: None)
-    monkeypatch.setattr(api.httpx.Client, "get", get)
-    assert api._fetch_exchange_universe() == {"amex": ["BBB"], "nyse": ["DDD"], "nsdq": ["AAA"]}
+def test_american_directory_does_not_count_arca():
+    from app.services.exchange_directory import directory_row, roster
+
+    data = {
+        "nasdaqlisted": b"Symbol|Test Issue|ETF\nAAA|N|N\nFile Creation Time: 1229202621:31||\n",
+        "otherlisted": (b"ACT Symbol|Exchange|Test Issue|ETF\nBBB|A|N|N\nCCC|P|N|Y\nDDD|N|N|N\nEEE|A|Y|N\n"
+                        b"File Creation Time: 1229202621:31|||\n"),
+        "nasdaqtraded": (b"Symbol|Listing Exchange|Test Issue|ETF|Security Name\nAAA|Q|N|N|A\nBBB|A|N|N|B\n"
+                         b"CCC|P|N|Y|C\nDDD|N|N|N|D\nEEE|A|Y|N|Test\nFile Creation Time: 1229202621:32||||\n"),
+    }
+    day = "2026-12-29"
+    row = directory_row(data, day, datetime(2026, 12, 30, 4, tzinfo=timezone.utc))
+    assert roster(data, row) == {"date": day, "A": {"BBB": "B"}, "N": {"DDD": "D"}, "Q": {"AAA": "A"}}
