@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import ListingBreadth, { type Samples } from "./ListingBreadth";
 import { useApi } from "../hooks/useApi";
 
 type Dated = { date: string };
@@ -17,6 +18,7 @@ type Series<T> = {
 export type ExchangeReport = {
   sessions: string[];
   window_days: number;
+  samples?: Samples;
   issues: Series<Count | Gap>;
   venues: Series<Volume>;
 };
@@ -178,9 +180,12 @@ export default function ExchangeHistory({ days }: { days: number }) {
     "/market-internals/reported-history?days=" + days, { retainPreviousData: false },
   );
   if (loading) return <p role="status" className="text-sm text-stealth-300">Loading daily exchange reports…</p>;
-  if (error || !data || data.window_days !== days || (!data.issues.latest && !data.venues.latest)) {
+  if (error || !data || data.window_days !== days || (!data.issues.latest && !data.venues.latest && !Object.keys(data.samples ?? {}).length)) {
     return <p className="text-sm text-amber-200">Daily exchange reports are unavailable.{" "}
       <button className="underline" type="button" onClick={refetch}>Retry reports</button></p>;
   }
-  return <ExchangePanels data={data} />;
+  return <>
+    {data.samples && <ListingBreadth samples={data.samples} sessions={data.sessions} />}
+    <ExchangePanels data={data} />
+  </>;
 }

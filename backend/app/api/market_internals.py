@@ -10,6 +10,7 @@ import pandas as pd
 from fastapi import APIRouter, Query
 
 from app.services.exchange_reports import reported_history
+from app.services.listing_breadth import sample_view
 from app.services.ingestion.yahoo_client import download_batch, symbol_history
 from app.services.endpoint_response_cache import (
     load_response_snapshot,
@@ -904,7 +905,9 @@ def _refresh_in_progress_fallback(
 
 @router.get("/market-internals/reported-history")
 def get_reported_history(days: int = Query(90, ge=30, le=365)):
-    return reported_history(days)
+    data = reported_history(days)
+    data["samples"] = sample_view(days)["markets"]
+    return data
 
 
 @router.get("/market-internals/overview")

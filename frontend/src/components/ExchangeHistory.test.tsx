@@ -69,3 +69,44 @@ describe("exchange reports", () => {
     expect(refetch).toHaveBeenCalledOnce();
   });
 });
+
+describe("sampled daily stock histories", () => {
+  const row = {
+    date, compared: 98, up: 60, down: 37, flat: 1, up_volume: 123456, down_volume: 654321,
+    flat_volume: 1000, range_count: 55, highs: 0, lows: 2,
+  };
+  const sample = { selected: "2026-12-30", size: 100, eligible: 500, lag: 0, history: [row] };
+  it("switches samples without changing reported data and exposes exact daily volumes", () => {
+    const samples = { N: sample, A: { ...sample, history: [{ ...row, up_volume: 777 }] }, Q: sample };
+    api.mockReturnValue({ data: { ...example, samples } });
+    render(<ExchangeHistory days={90} />);
+    const panel = within(screen.getByRole("region", { name: "Calculated stock samples" }));
+    expect(panel.getByText(/Sample estimates only/)).toBeDefined();
+    expect(panel.getByText("1,000 shares in unchanged stocks")).toBeDefined();
+    expect(panel.getByText("0", { selector: "dd" })).toBeDefined();
+    const chart = panel.getByLabelText("NYSE sampled daily Directional volume");
+    expect(JSON.parse(chart.textContent!)[0]).toEqual({ date: example.sessions[0] });
+    for (const name of ["Nasdaq", "NYSE", "NYSE American"]) {
+      fireEvent.click(panel.getByRole("button", { name }));
+      expect(panel.getByLabelText(name + " sampled daily Advances & declines")).toBeDefined();
+    }
+    fireEvent.click(panel.getByText(/daily readings and method/));
+    expect(panel.getByRole("cell", { name: "777" })).toBeDefined();
+    expect(panel.getByRole("cell", { name: "654,321" })).toBeDefined();
+    expect(panel.getAllByText("Insufficient coverage")).toHaveLength(2);
+    expect(screen.getByLabelText("NYSE daily executed share volume")).toBeDefined();
+  });
+
+  it("shows lag, missing records and only the available exchange", () => {
+    const samples = { A: { ...sample, lag: 1, history: [
+      { ...row, date: example.sessions[1], range_count: 30, highs: null, lows: null },
+    ] } };
+    api.mockReturnValue({ data: { ...example, samples } });
+    render(<ExchangeHistory days={90} />);
+    const panel = within(screen.getByRole("region", { name: "Calculated stock samples" }));
+    expect(panel.getByText(/1 session behind/)).toBeDefined();
+    expect(panel.queryByRole("button", { name: "NYSE" })).toBeNull();
+    expect(panel.getByRole("button", { name: "NYSE American" }).getAttribute("aria-pressed")).toBe("true");
+    expect(panel.getAllByText("\u2014", { selector: "dd" })).toHaveLength(2);
+  });
+});

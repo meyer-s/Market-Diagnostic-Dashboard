@@ -477,7 +477,7 @@ export default function VolumeBreadthTools() {
 
       <ExchangeHistory days={trendPeriod} />
 
-      <h2 className="text-lg font-semibold text-white">Combined breadth measures</h2>
+      <h2 className="text-lg font-semibold text-white">Exchange-wide breadth measures</h2>
       {status === "loading" && !data && (
         <div
           className="primary-card p-5 text-sm leading-6 text-stealth-200"
@@ -539,8 +539,8 @@ export default function VolumeBreadthTools() {
                 Full breadth unavailable
               </h2>
               <p className="mt-2 text-sm leading-6 text-amber-50/90">
-                No exchange has all six readings for the combined view. Reported issue counts
-                and venue totals above are independent of this check.
+                The combined view requires all six exchange-wide measurements. Stock samples and
+                venue totals above are excluded from this check.
               </p>
               <button
                 type="button"
