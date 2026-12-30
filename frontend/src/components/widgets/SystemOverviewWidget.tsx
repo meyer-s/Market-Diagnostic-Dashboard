@@ -299,7 +299,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
           <div className="flex flex-wrap gap-1.5 sm:gap-2">
             {data.confidence && (
               <div className="flex items-center gap-1 px-2 sm:px-3 py-1 bg-stealth-900 rounded-full border border-stealth-700 text-xs whitespace-nowrap">
-                <span className="text-stealth-400 flex-shrink-0">Confidence:</span>
+                <span className="text-stealth-400 flex-shrink-0">Data confidence</span>
                 <span className={`font-semibold flex-shrink-0 ${confidenceTone}`}>{data.confidence}</span>
               </div>
             )}
@@ -316,13 +316,27 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
           </div>
         )}
 
-      {(stale || missing) && (
-        <p className="text-xs leading-5 text-amber-300">
-          {stale && `Inputs past the model’s age limit — ${stale}. `}
-          {missing && `Missing inputs — ${missing}. `}
-          {data.stale_codes?.some(code => ["UNRATE", "CONSUMER_HEALTH", "SENTIMENT_COMPOSITE"].includes(code))
-            && "Monthly observation dates can precede publication."}
-        </p>
+      {data.confidence && (
+        <div className="text-xs leading-5 text-stealth-300">
+          {stale || missing ? (
+            <p className="text-amber-300">
+              {stale && `Overdue or unverified inputs — ${stale}. `}
+              {missing && `Missing inputs — ${missing}. `}
+              {data.confidence === "LOW" && "Core data is incomplete or overdue."}
+            </p>
+          ) : data.confidence === "HIGH" && "All model inputs are present and within their freshness limits."}
+          {data.freshness && (
+            <details>
+              <summary className="cursor-pointer text-stealth-300">Observation dates and release schedule</summary>
+              {Object.entries(data.freshness).map(([code, check]) => (
+                <div key={code} className={check.stale ? "text-amber-300" : ""}>
+                  <strong>{inputLabel(code)}</strong> · {check.detail}
+                </div>
+              ))}
+              <p>Monthly releases allow until 1 pm Eastern for the midday refresh. Confidence measures input coverage and age. It does not predict returns.</p>
+            </details>
+          )}
+        </div>
       )}
 
       {history.length > 0 && (() => {

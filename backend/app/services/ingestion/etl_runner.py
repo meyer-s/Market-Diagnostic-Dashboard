@@ -180,8 +180,9 @@ class ETLRunner:
                 cpi_dict = {x["date"]: x["value"] for x in cpi_series if x["value"] is not None}
                 pi_dict = {x["date"]: x["value"] for x in pi_series if x["value"] is not None}
 
-                # Use union of all dates to capture all available data
-                all_dates = sorted(set(pce_dict.keys()) | set(cpi_dict.keys()) | set(pi_dict.keys()))
+                # CPI can arrive before income and spending. Never label an old
+                # pair as a new month, even when filling interior calendar gaps.
+                all_dates = _consumer_dates(pce_dict, cpi_dict, pi_dict)
 
                 # Forward-fill: build lists with last known values
                 pce_raw = []
@@ -1277,17 +1278,16 @@ class ETLRunner:
                 latest.append(v)
                 seen.add(v.indicator_id)
 
-        red_count = sum(1 for x in latest if x.state == "RED")
-        yellow_count = sum(1 for x in latest if x.state == "YELLOW")
+        red_count = sum(1 for x in latest if x.score is not None and x.state == "RED")
+        yellow_count = sum(1 for x in latest if x.score is not None and x.state == "YELLOW")
 
         scores_by_code = {}
-        weights_by_code = {}
+        weights_by_code = {ind.code: ind.weight or 0.0 for ind in indicators}
         for value in latest:
             indicator = indicator_map.get(value.indicator_id)
             if not indicator:
                 continue
             scores_by_code[indicator.code] = value.score
-            weights_by_code[indicator.code] = indicator.weight or 0.0
 
         specs = {spec.code: spec for spec in iter_indicator_specs()}
         timestamps_by_code = {indicator_map[value.indicator_id].code: value.timestamp for value in latest if value.indicator_id in indicator_map}
@@ -1298,7 +1298,10 @@ class ETLRunner:
             freshness_horizons_by_code={code: spec.freshness_horizon_days for code, spec in specs.items()},
             core_codes=[code for code, spec in specs.items() if spec.is_core],
         )
-        composite = composite_result["composite_score"] if composite_result["composite_score"] is not None else 50
+        composite = composite_result["composite_score"]
+        if composite is None:
+            db.close()
+            return {**composite_result, "system_state": "UNKNOWN", "red_count": 0, "yellow_count": 0}
         system_state = composite_result["state"]
 
         entry = SystemStatus(
@@ -1328,3 +1331,11 @@ class ETLRunner:
             "missing_codes": composite_result["missing_codes"],
             "stale_codes": composite_result["stale_codes"],
         }
+
+
+def _consumer_dates(pce, cpi, income):
+    shared = set(pce).intersection(cpi, income)
+    if not shared:
+        return []
+    end = max(shared)
+    return sorted(day for day in set(pce).union(cpi, income) if day <= end)

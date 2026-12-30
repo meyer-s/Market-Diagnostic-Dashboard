@@ -6,10 +6,9 @@ from sqlalchemy import func
 
 from app.models.indicator import Indicator
 from app.models.indicator_value import IndicatorValue
-from app.models.system_status import SystemStatus
 from app.services.indicator_specs import iter_indicator_specs
 from app.utils.db_helpers import get_db_session
-from app.utils.response_helpers import format_indicator_status, format_system_status
+from app.utils.response_helpers import format_indicator_status
 from app.utils.system_scoring import compute_weighted_composite
 
 router = APIRouter()
@@ -48,7 +47,7 @@ def get_system_status():
 
         latest = {value.indicator_id: value for value in values}
         scores_by_code = {}
-        weights_by_code = {}
+        weights_by_code = {ind.code: ind.weight or 0.0 for ind in indicators}
         timestamps_by_code = {}
         red_count = 0
         yellow_count = 0
@@ -59,7 +58,6 @@ def get_system_status():
             if not value or value.score is None:
                 continue
             scores_by_code[indicator.code] = value.score
-            weights_by_code[indicator.code] = indicator.weight or 0.0
             timestamps_by_code[indicator.code] = value.timestamp
             total_count += 1
             if value.state == "RED":
@@ -75,14 +73,11 @@ def get_system_status():
             core_codes=[code for code, spec in specs.items() if spec.is_core],
         )
         composite_score = composite_result["composite_score"]
-        if composite_score is None:
-            status = db.query(SystemStatus).order_by(SystemStatus.timestamp.desc()).first()
-            return format_system_status(status)
-
         return {
             "timestamp": datetime.utcnow().isoformat(),
             "state": composite_result["state"],
-            "composite_score": round(composite_score, 1),
+            "composite_score": round(composite_score, 1) if composite_score is not None else None,
+            "freshness": composite_result["freshness"],
             "red_count": red_count,
             "yellow_count": yellow_count,
             "green_count": max(0, total_count - red_count - yellow_count),
@@ -172,15 +167,14 @@ def get_system_history(days: int = Query(365, ge=1, le=1095)):
             red_count = 0
             yellow_count = 0
             scores_by_code = {}
-            weights_by_code = {}
+            weights_by_code = {ind.code: ind.weight or 0.0 for ind in indicators}
             timestamps_by_code = {}
 
             for indicator_id, val in last_seen.items():
                 indicator = indicator_map.get(indicator_id)
-                if not indicator:
+                if not indicator or val.score is None:
                     continue
                 scores_by_code[indicator.code] = val.score
-                weights_by_code[indicator.code] = indicator.weight or 0
                 timestamps_by_code[indicator.code] = val.timestamp
 
                 if val.state == "RED":
@@ -195,7 +189,7 @@ def get_system_history(days: int = Query(365, ge=1, le=1095)):
                 scores_by_code,
                 weights_by_code,
                 timestamps_by_code=timestamps_by_code,
-                as_of=datetime.combine(current_date, datetime.max.time()),
+                as_of=min(datetime.utcnow(), datetime.combine(current_date, datetime.max.time())),
                 freshness_horizons_by_code={code: spec.freshness_horizon_days for code, spec in specs.items()},
                 core_codes=[code for code, spec in specs.items() if spec.is_core],
             )

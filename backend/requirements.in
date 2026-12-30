@@ -13,6 +13,7 @@ yfinance
 curl-cffi
 ibkr-cli==0.7.1
 numpy
+exchange-calendars
 pandas
 scipy
 xlrd

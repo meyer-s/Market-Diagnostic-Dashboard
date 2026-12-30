@@ -54,6 +54,7 @@ interface IndicatorMetadata {
 }
 
 interface IndicatorDetailResponse {
+  freshness?: import("../types").InputFreshness;
   code: string;
   name: string;
   latest?: {
@@ -2534,34 +2535,13 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
         </div>
       )}
 
-      {/* Stale Data Warning */}
-      {meta?.latest && (() => {
-        const latestDate = parseTimestamp(meta.latest.timestamp);
-        const now = new Date();
-        const daysOld = Math.floor((now.getTime() - latestDate.getTime()) / (1000 * 60 * 60 * 24));
-        const isStale = daysOld > 45;
-        
-        return isStale ? (
-          <div
-            className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-4 mb-6"
-            data-evidence-panel="indicator-freshness"
-            data-evidence-state="stale"
-            role="status"
-          >
-            <div className="flex items-start gap-3">
-              <div className="text-yellow-400 text-xl">Warning</div>
-              <div>
-                <div className="text-yellow-400 font-semibold mb-1">Data May Be Delayed</div>
-                <div className="text-sm text-stealth-300">
-                  {observationLabel(apiCode, meta.latest.timestamp)} ({daysOld} days ago).
-                  This indicator may be affected by the government shutdown or delayed reporting.
-                  Data will update automatically when new releases become available.
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : null;
-      })()}
+      {meta?.freshness && (
+        <p className={`mb-4 text-sm ${meta.freshness.stale ? "text-yellow-400" : "text-stealth-300"}`}
+          data-evidence-panel="indicator-freshness"
+          data-evidence-state={meta.freshness.stale ? "stale" : "ready"} role="status">
+          {meta.freshness.stale && "Data may be delayed. "}{meta.freshness.detail}
+        </p>
+      )}
 
       {/* Current Status */}
       {meta?.latest && (

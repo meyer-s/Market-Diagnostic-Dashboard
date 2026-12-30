@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from app.services.freshness import assess_freshness
 from typing import Dict, Iterable, Optional
 
 
@@ -18,20 +19,15 @@ def compute_weighted_composite(
     core_code_set = set(core_codes or [])
     expected_codes = sorted(weights_by_code.keys())
     missing_codes = sorted(code for code in expected_codes if scores_by_code.get(code) is None)
-    stale_codes = sorted(
-        code
-        for code in expected_codes
-        if (
-            scores_by_code.get(code) is not None
-            and timestamps_by_code
-            and timestamps_by_code.get(code) is not None
-            and freshness.get(code) is not None
-            and (current_time - timestamps_by_code[code]).days > freshness[code]
-        )
-    )
     available_scores = {
-        code: score for code, score in scores_by_code.items() if score is not None
+        code: score for code, score in scores_by_code.items()
+        if code in weights_by_code and score is not None
     }
+    checks = {
+        code: assess_freshness(code, timestamps_by_code.get(code), current_time, freshness.get(code))
+        for code in available_scores
+    } if timestamps_by_code is not None else {}
+    stale_codes = sorted(code for code, check in checks.items() if check["stale"])
     if not available_scores:
         return {
             "composite_score": None,
@@ -40,6 +36,7 @@ def compute_weighted_composite(
             "core_coverage_ratio": 0.0,
             "missing_codes": missing_codes,
             "stale_codes": stale_codes,
+            "freshness": checks,
             "included_codes": [],
             "expected_codes": expected_codes,
             "confidence": "LOW",
@@ -55,6 +52,7 @@ def compute_weighted_composite(
             "core_coverage_ratio": 0.0,
             "missing_codes": missing_codes,
             "stale_codes": stale_codes,
+            "freshness": checks,
             "included_codes": sorted(available_scores.keys()),
             "expected_codes": expected_codes,
             "confidence": "LOW",
@@ -75,21 +73,19 @@ def compute_weighted_composite(
 
     if core_coverage_ratio < 0.75:
         state = "UNKNOWN"
-        confidence = "LOW"
     elif composite >= 70:
         state = "GREEN"
-        confidence = "HIGH"
     elif composite >= 40:
         state = "YELLOW"
-        confidence = "MEDIUM"
     else:
         state = "RED"
-        confidence = "MEDIUM"
 
-    if missing_core or stale_core:
+    if missing_core or stale_core or not checks:
         confidence = "LOW"
-    elif stale_codes or coverage_ratio < 0.85:
-        confidence = "MEDIUM" if confidence == "HIGH" else confidence
+    elif stale_codes or missing_codes:
+        confidence = "MEDIUM"
+    else:
+        confidence = "HIGH"
 
     return {
         "composite_score": composite,
@@ -98,6 +94,7 @@ def compute_weighted_composite(
         "core_coverage_ratio": core_coverage_ratio,
         "missing_codes": missing_codes,
         "stale_codes": stale_codes,
+        "freshness": checks,
         "included_codes": sorted(available_scores.keys()),
         "expected_codes": expected_codes,
         "confidence": confidence,

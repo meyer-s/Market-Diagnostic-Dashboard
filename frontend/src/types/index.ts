@@ -1,4 +1,13 @@
+export interface InputFreshness {
+  stale: boolean;
+  basis: "release" | "estimated" | "days" | "sessions" | "unverified";
+  detail: string;
+  next_release?: string;
+  due_at?: string;
+}
+
 export interface IndicatorStatus {
+  freshness?: InputFreshness;
   code: string;
   name: string;
   weight?: number;
@@ -20,6 +29,7 @@ export interface SystemStatus {
   core_coverage_ratio?: number;
   missing_codes?: string[];
   stale_codes?: string[];
+  freshness?: Record<string, InputFreshness>;
   weights_used?: Record<string, number>;
   expected_codes?: string[];
   included_codes?: string[];

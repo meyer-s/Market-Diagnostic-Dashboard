@@ -13,6 +13,7 @@ yfinance==0.2.61
 curl-cffi==0.13.0
 ibkr-cli==0.7.1
 numpy==2.2.5
+exchange-calendars==4.11.1
 pandas==2.2.3
 scipy==1.15.2
 xlrd==2.0.1

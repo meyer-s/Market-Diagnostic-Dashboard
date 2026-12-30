@@ -5,6 +5,7 @@ Utilities for formatting API responses consistently.
 """
 from typing import Any, Dict, List, Optional
 from datetime import datetime, timezone
+from app.services.freshness import assess_freshness
 from app.models.indicator import Indicator
 from app.models.indicator_value import IndicatorValue
 from app.models.alert import Alert
@@ -85,6 +86,7 @@ def format_indicator_detail(
     return {
         **base,
         "latest": format_indicator_value(latest_value),
+        "freshness": assess_freshness(indicator.code, latest_value.timestamp),
         "metadata": metadata or {},
     }
 
@@ -223,6 +225,7 @@ def format_indicator_status(indicator: Indicator, value: Optional[IndicatorValue
         "code": indicator.code,
         "name": display_name,
         "weight": indicator.weight,
+        "freshness": assess_freshness(indicator.code, value.timestamp),
         "raw_value": value.raw_value,
         "score": value.score,
         "state": value.state,
