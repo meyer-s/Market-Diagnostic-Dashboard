@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Query
 
+from app.services.collector_status import view as collector_view
 from app.services.exchange_breadth import history_view
 from app.services.exchange_directory import directory_history
 from app.services.exchange_reports import reported_history
@@ -113,6 +114,7 @@ def _reports(days):
 def get_reported_history(days: int = Query(90, ge=30, le=365)):
     data = _reports(days)
     include_coverage(data)
+    data["collector"] = collector_view()
     data["samples"] = sample_view(days)["markets"]
     return data
 

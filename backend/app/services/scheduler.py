@@ -398,9 +398,9 @@ async def scheduled_directory_job():
 
 
 async def scheduled_listing_breadth_job():
-    from app.services.listing_breadth import refresh_listing_breadth
+    from app.services.collector_status import run_scheduled
     try:
-        await asyncio.to_thread(refresh_listing_breadth)
+        await asyncio.to_thread(run_scheduled)
     except Exception:
         logger.exception("Listing breadth refresh failed")
 
@@ -597,6 +597,8 @@ def start_scheduler():
 
     if not scheduler.running:
         scheduler.start()
+        from app.services.collector_status import register_jobs
+        register_jobs(scheduler)
         logger.info("📅 Scheduler started - ETL runs every 4 hours, news refreshes every 2 hours, agriculture caches refresh daily")
 
 

@@ -52,21 +52,30 @@ def register(state, roster, code, sample):
     state.update(code=code, excluded=excluded, latest=day, pool=pool, dates=dates)
 
 
-def next_batch(state):
+def _due(state, slot):
+    if slot not in (1, 2):
+        raise ValueError("Unknown collection window")
+    return state.get("completed") != state["latest"] or state.get("slot", 1) < slot
+
+
+def next_batch(state, *, slot=1):
     """Oldest attempt first. Ties use a stable order independent of prices."""
-    if state.get("completed") == state["latest"]:
+    if not _due(state, slot):
         return []
     pool = state["pool"]
-    return sorted(pool, key=lambda s: (pool[s]["attempted"], _digest("price-coverage-v1|" + s)))[:BATCH]
+    # A late retry may repair an earlier failure, but never re-request a
+    # committed batch, including skipped symbols with no usable bar.
+    eligible = [s for s in pool if pool[s]["attempted"] != state["latest"]]
+    return sorted(eligible, key=lambda s: (pool[s]["attempted"], _digest("price-coverage-v1|" + s)))[:BATCH]
 
 
-def apply_batch(state, histories, sessions):
+def apply_batch(state, histories, sessions, *, slot=1):
     """A successful identity can contribute at most once to any directory date."""
     day = state["latest"]
-    if day != sessions[-1] or state.get("completed") == day:
+    if day != sessions[-1] or not _due(state, slot):
         raise ValueError("Unexpected or repeated coverage session")
     pool = state["pool"]
-    selected = next_batch(state)
+    selected = next_batch(state, slot=slot)
     if not set(histories).issubset(selected):
         raise ValueError("Price outside the requested batch")
     checked = {s: v for s, v in histories.items() if v.get("type") == pool[s]["kind"]}
@@ -93,7 +102,21 @@ def apply_batch(state, histories, sessions):
         # Late bars after the last matched pair can be picked up on the next rotation.
         if s in seen:
             pool[s]["through"] = seen[s]
-    state.update(completed=day, dates=updated)
+    state.update(completed=day, dates=updated, slot=slot)
+
+
+def verify_roster(state, roster, members):
+    """Bind a second pass to exactly the same directory and exclusions."""
+    expected = {}
+    register(expected, roster, state["code"], members)
+    day = state["latest"]
+    if (expected["latest"] != day or expected["excluded"] != state["excluded"]
+            or expected["dates"][day]["published"] != state["dates"][day]["published"]
+            or expected["dates"][day]["listed"] != state["dates"][day]["listed"]
+            or expected["pool"].keys() != state["pool"].keys()
+            or any(item["id"] != state["pool"][s]["id"] or item["kind"] != state["pool"][s]["kind"]
+                   for s, item in expected["pool"].items())):
+        raise ValueError("Directory or cohort changed between passes")
 
 
 def summary(state):
@@ -101,18 +124,21 @@ def summary(state):
     return {"through": state["completed"], "dates": state["dates"]}
 
 
-def _refresh_market(roster, code, members, sessions, prior):
+def _refresh_market(roster, code, members, sessions, prior, slot):
     key = KEY + code
     saved = load_response_snapshot(key)
     state = saved.payload if saved else {}
     if prior and (not state or state["completed"] < prior["through"]):
         raise ValueError("Missing or regressed rotation state")
     if state.get("completed") == roster["date"]:
-        return state
-    register(state, roster, code, members)
-    symbols = next_batch(state)
+        if not _due(state, slot):
+            return state
+        verify_roster(state, roster, members)
+    else:
+        register(state, roster, code, members)
+    symbols = next_batch(state, slot=slot)
     histories = listing.daily_histories(code, symbols, funds=set(roster["funds"]))
-    apply_batch(state, histories, sessions)
+    apply_batch(state, histories, sessions, slot=slot)
     store_response_snapshot(key, state)
     # Snapshot writes are best effort. Publish counts only for a durable pass.
     confirmed = load_response_snapshot(key)
@@ -130,6 +156,7 @@ def refresh_extra_prices(now):
     sessions = listing.history_sessions(now)
     if roster["date"] != sessions[-1]:
         return
+    slot = 2 if now.astimezone(listing.ET).hour == 23 else 1
     prior = load_response_snapshot(PUBLIC)
     public = prior.payload if prior else {}
     for code in CODES:
@@ -138,8 +165,8 @@ def refresh_extra_prices(now):
             continue
         market = directory.MARKETS[code]
         try:
-            state = _refresh_market(roster, code, sample.payload["members"], sessions, public.get(market))
-            if public.get(market, {}).get("through") != state["completed"]:
+            state = _refresh_market(roster, code, sample.payload["members"], sessions, public.get(market), slot)
+            if public.get(market) != summary(state):
                 public[market] = summary(state)
                 store_response_snapshot(PUBLIC, public)
         except (listing.yf.exceptions.YFRateLimitError, RuntimeError) as exc:

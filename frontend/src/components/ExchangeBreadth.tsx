@@ -50,11 +50,55 @@ function Measure({ label, matched, total, first, second, names }: {
   );
 }
 
-export default function ExchangeBreadth({ history, sessions }: { history: BreadthDay[]; sessions: string[] }) {
+type CollectionRun = {
+  session: string;
+  slot: number;
+  status: "running" | "verified" | "incomplete" | "failed" | "unconfirmed";
+  started_at: string;
+  finished_at?: string;
+  markets?: Partial<Record<Market, { verified: boolean; attempted?: number }>>;
+};
+export type Collector = {
+  registration?: { registered_at: string; directory_due: string; collection_due: string };
+  scheduled?: CollectionRun;
+  backfill?: CollectionRun;
+};
+
+function CollectorStatus({ collector }: { collector: Collector }) {
+  const run = collector.scheduled ?? collector.backfill;
+  const stamp = run?.finished_at ?? run?.started_at;
+  const time = stamp ? new Date(stamp).toLocaleString("en-US", {
+    timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  }) : "";
+  return (
+    <div className="space-y-1 rounded-lg bg-stealth-900/60 px-3 py-2 text-xs leading-5 text-stealth-300"
+      role="status" aria-label="Price collector">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <strong className="text-stealth-100">Nightly price checks</strong>
+        {collector.registration && <span>Scheduled for 7:05 and 11:05 p.m. ET on trading days</span>}
+      </div>
+      {run && <p>
+        <span className={run.status === "verified" ? "text-emerald-300" : "text-amber-200"}>
+          {collector.scheduled ? "Scheduled pass " + run.slot : "Backfill"} {run.status}
+        </span>{" \u00b7 "}Session {run.session}{" \u00b7 "}{time} ET
+        {run.markets?.nyse && run.markets?.nasdaq && <span>
+          {" \u00b7 "}Additional tickers checked for this session {" "}
+          NYSE {number(run.markets.nyse.attempted ?? 0)}, Nasdaq {number(run.markets.nasdaq.attempted ?? 0)}
+        </span>}
+      </p>}
+      {!collector.scheduled && <p>No scheduled run recorded yet.</p>}
+    </div>
+  );
+}
+
+export default function ExchangeBreadth({ history, sessions, collector }: {
+  history: BreadthDay[]; sessions: string[]; collector?: Collector;
+}) {
   const [selected, setSelected] = useState("");
   const days = new Map(history.map(row => [row.date, row]));
   const latest = sessions[sessions.length - 1];
-  const day = sessions.includes(selected) ? selected : latest;
+  const lastChecked = history[history.length - 1]?.date;
+  const day = sessions.includes(selected) ? selected : lastChecked ?? latest;
   const row = days.get(day);
   return (
     <section aria-label="Exchange-wide price coverage" className="surface-card min-w-0 space-y-4 p-4 sm:p-5">
@@ -71,6 +115,10 @@ export default function ExchangeBreadth({ history, sessions }: { history: Breadt
           </select>
         </label>
       </div>
+      {collector && <CollectorStatus collector={collector} />}
+      {lastChecked && lastChecked !== latest && <p className="text-sm text-amber-200">
+        The latest completed session ({latest}) is awaiting a coverage check. Showing {day}.
+      </p>}
       <p className="max-w-4xl text-sm leading-6 text-stealth-200">
         Each bar shows how many listings have the required prices. An incomplete set leaves the exchange total withheld.
       </p>
@@ -100,7 +148,9 @@ export default function ExchangeBreadth({ history, sessions }: { history: Breadt
         <p className="mt-1 max-w-4xl">
           The full list comes from three Nasdaq Trader files published after the close. We match the daily price
           histories from Yahoo Finance to the symbol and listing market. In addition to the fixed samples,
-          we rotate through up to 384 other exact tickers per night on each of NYSE and Nasdaq, including ETFs.
+          we check up to 384 other exact tickers per pass on each of NYSE and Nasdaq, including ETFs. The second
+          pass retries missed work or checks another group. Verification confirms the saved results for each
+          run. The listing counts below each measure show the available coverage.
           Earlier coverage can grow when later checks confirm prices for the same security name, market and
           fund status. NYSE American has a separate check for additional exact tickers. The bars measure
           price availability here. The fixed stock samples and their performance figures stay separate.

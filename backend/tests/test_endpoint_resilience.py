@@ -40,7 +40,7 @@ def _snapshot(cache_key: str, payload, age_seconds: int = 7200) -> ResponseSnaps
 
 
 def test_market_internals_cold_reads_never_fetch_or_reuse_alias_cache(monkeypatch):
-    from app.services import exchange_breadth, exchange_directory, exchange_reports, listing_breadth
+    from app.services import collector_status, exchange_breadth, exchange_directory, exchange_reports, listing_breadth
 
     reads = []
 
@@ -48,7 +48,7 @@ def test_market_internals_cold_reads_never_fetch_or_reuse_alias_cache(monkeypatc
         reads.append(key)
         return None
 
-    for module in (exchange_directory, exchange_reports, exchange_breadth, listing_breadth):
+    for module in (collector_status, exchange_directory, exchange_reports, exchange_breadth, listing_breadth):
         monkeypatch.setattr(module, "load_response_snapshot", missing)
         monkeypatch.setattr(module, "store_response_snapshot", lambda *_: pytest.fail("Read attempted a write"))
     monkeypatch.setattr(exchange_reports, "_download", lambda *_: pytest.fail("Read attempted a download"))
@@ -61,7 +61,8 @@ def test_market_internals_cold_reads_never_fetch_or_reuse_alias_cache(monkeypatc
         assert payload["data_quality"]["status"] == "partial"
         assert not payload["data_quality"]["cacheable"]
         assert market_internals.get_reported_history(days)["breadth"] == []
-    assert set(reads) == {exchange_reports.KEY, exchange_directory.KEY, exchange_breadth.KEY,
+    assert set(reads) == {collector_status.REGISTRATION, collector_status.SCHEDULED, collector_status.BACKFILL,
+                          exchange_reports.KEY, exchange_directory.KEY, exchange_breadth.KEY,
                           *(listing_breadth.snapshot_key(k) for k in "ANQ")}
 
 

@@ -34,6 +34,31 @@ const example: ExchangeReport = {
 afterEach(cleanup);
 
 describe("exchange reports", () => {
+  it("distinguishes backfills from scheduled runs and keeps the most recent checked date visible", () => {
+    const collector = {
+      registration: { registered_at: "2026-12-30T20:00:00Z" },
+      backfill: { session: date, status: "verified", finished_at: "2026-12-30T20:00:00Z", markets: {
+        nyse: {attempted: 768}, nasdaq: {attempted: 768},
+      } },
+    };
+    const data = { ...example, sessions: [...example.sessions, "2026-12-30"], breadth: [{ date }], collector };
+    api.mockReturnValue({ data });
+    const view = render(<ExchangeHistory days={90} />);
+    expect(screen.getByText("Backfill verified")).toBeDefined();
+    expect(screen.getByText("No scheduled run recorded yet.")).toBeDefined();
+    expect(screen.getByText(/NYSE 768, Nasdaq 768/)).toBeDefined();
+    expect(screen.getByText(/awaiting a coverage check/)).toBeDefined();
+    expect((screen.getByLabelText("Session") as HTMLSelectElement).value).toBe(date);
+    fireEvent.change(screen.getByLabelText("Session"), {target: {value: "2026-12-30"}});
+    expect(screen.getByText(/No coverage check for 2026-12-30/)).toBeDefined();
+    api.mockReturnValue({ data: { ...data, collector: { ...collector,
+      scheduled: { session: "2026-12-30", status: "incomplete", slot: 1, started_at: "2026-12-31T00:05:00Z" },
+    } } });
+    view.rerender(<ExchangeHistory days={90} />);
+    expect(screen.getByText("Scheduled pass 1 incomplete")).toBeDefined();
+    expect(screen.queryByText("Backfill verified")).toBeNull();
+  });
+
   it("distinguishes withheld directions and records from measured zeros on each session", () => {
     const full = { listed: 99, pairs: 99, ranges: 99, volume_advancing: 1000, volume_declining: 0,
       new_highs: 1, new_lows: 0 };
