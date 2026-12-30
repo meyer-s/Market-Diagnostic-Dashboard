@@ -1,3 +1,4 @@
+import { AgriculturePrices, type CanolaReference } from "../components/CommodityPrices";
 import { chartDates, marketWindow } from "../utils/marketWindow";
 import { formatDateTime } from "../utils/styleUtils";
 import { useMemo, useState } from "react";
@@ -55,6 +56,7 @@ type AgricultureOverview = AgricultureDeepDiveData & {
   strongest_markets: Array<{ code: string; name: string; group: string; score: number }>;
   weakest_markets: Array<{ code: string; name: string; group: string; score: number }>;
   availability: AgricultureDeepDiveData["availability"] & {
+    price_reference?: CanolaReference | null;
     symbols: Array<{ code: string; name: string; group: string; status: string; ticker: string | null; points: number }>;
   };
 };
@@ -398,6 +400,7 @@ export default function AgricultureIndex() {
           {momentumLaggard ? <p><span className="font-semibold text-white">Weak</span> · {momentumLaggard.label} {momentumLaggard.group_composite.toFixed(1)}</p> : null}
           {narrowestBreadth ? <p><span className="font-semibold text-white">Narrow breadth</span> · {narrowestBreadth.label} {narrowestBreadth.breadth_score?.toFixed(1)}%</p> : null}
         </div>
+        <AgriculturePrices symbols={overview.availability.symbols} canola={overview.availability.price_reference} />
       </section>
 
       <div id="agriculture-views" className="section-anchor mb-2">

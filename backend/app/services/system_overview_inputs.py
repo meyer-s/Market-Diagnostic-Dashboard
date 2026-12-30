@@ -8,6 +8,7 @@ from math import isfinite
 
 from app.models.endpoint_response_snapshot import EndpointResponseSnapshot
 from app.services.endpoint_response_cache import load_response_snapshot, MAX_SNAPSHOT_BYTES
+from app.services.commodity_quotes import price_reference, usable_reference
 from app.services.feed_evidence import record_publication
 from app.services.freshness import assess_freshness
 from typing import Any, Dict, List, Optional
@@ -263,6 +264,11 @@ def page_view(code, days, builder):
         if assess_freshness(code, saved.cached_at)["stale"]:
             data.setdefault("warnings", []).append("Scheduled snapshot overdue. Check the observation time.")
             data["data_quality"] = {**(data.get("data_quality") or {}), "stale": True}
+    coverage = data.get("availability") or {}
+    if "price_reference" in coverage:
+        coverage["price_reference"] = usable_reference(
+            code, coverage["price_reference"], datetime.utcnow().date()
+        )
     older = builder(days=days) if saved and days > 365 else {}
     for group, keys in (
         (None, ("component_history", "composite_history", "stability_history", "radar_history",
@@ -309,11 +315,22 @@ def publish_page_input(db, code, backfill_days):
     if stamp.tzinfo:
         stamp = stamp.astimezone(timezone.utc).replace(tzinfo=None)
     stamp = stamp.replace(microsecond=0)
+    # Do network work before locking the publication. A failed reference
+    # must never influence the calculated score or the input counts.
+    gap = {"AGRICULTURE_STABILITY": "RS", "ENERGY_STABILITY": "EH"}.get(code)
+    include_reference = gap and any(item["code"] == gap for item in coverage.get("missing_symbols", []))
+    reference = price_reference(code, stamp.date()) if include_reference else None
     key = _snapshot_key(code)
     previous = db.get(EndpointResponseSnapshot, key, with_for_update=True)
     if (previous and previous.cached_at > stamp) or assess_freshness(code, stamp)["stale"]:
         raise ValueError(f"Invalid or regressing snapshot for {code}")
     data["as_of"] = stamp.isoformat() + "Z"
+    if include_reference:
+        prior = previous.payload.get("availability", {}).get("price_reference") if previous else None
+        options = [usable_reference(code, item, stamp.date()) for item in (reference, prior)]
+        coverage["price_reference"] = max(
+            (item for item in options if item), key=lambda item: item.get("bar_start") or item["date"], default=None
+        )
     if len(json.dumps(data, allow_nan=False).encode()) > MAX_SNAPSHOT_BYTES:
         raise ValueError(f"Snapshot too large for {code}")
     db.merge(EndpointResponseSnapshot(cache_key=key, cached_at=stamp, payload=data))

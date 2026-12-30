@@ -16,7 +16,8 @@ class YahooClientError(Exception):
     pass
 
 
-def symbol_history(ticker: str, *, auto_adjust: bool, **kwargs) -> pd.DataFrame:
+def symbol_history(ticker: str, *, auto_adjust: bool,
+                   contract_identity: tuple[str, str] | None = None, **kwargs) -> pd.DataFrame:
     """Keep daily session dates and intraday timezone information intact."""
     symbol = ticker.strip().upper()
     provider = yf.Ticker(symbol)
@@ -28,6 +29,13 @@ def symbol_history(ticker: str, *, auto_adjust: bool, **kwargs) -> pd.DataFrame:
     # Check only the metadata attached to this request, when present.
     metadata = getattr(getattr(provider, "_price_history", None), "_history_metadata", None)
     reported = metadata.get("symbol") if isinstance(metadata, dict) else None
+    if contract_identity is not None:
+        exchange, name = contract_identity
+        if (not isinstance(metadata, dict) or reported != symbol
+                or metadata.get("exchangeName") != exchange or metadata.get("currency") != "USD"
+                or metadata.get("instrumentType") != "FUTURE"
+                or not str(metadata.get("shortName")).startswith(name)):
+            raise YahooClientError(f"Unverified futures identity for {symbol}")
     if reported and reported.upper() != symbol:
         raise YahooClientError(f"Yahoo returned {reported} for {symbol}")
     if isinstance(frame.columns, pd.MultiIndex):

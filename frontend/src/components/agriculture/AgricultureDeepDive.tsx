@@ -536,7 +536,7 @@ export default function AgricultureDeepDive({ data }: { data: AgricultureDeepDiv
                   {data.availability.symbols?.some(item => item.last_close_date) && (
                     <div className="mt-5">
                       <h3 className="text-sm font-semibold text-white">Prices used</h3>
-                      <p className="mt-1 text-xs text-stealth-400">Dated wheat and cocoa contracts roll one month before delivery. Each lookback uses one delivery month.</p>
+                      <p className="mt-1 text-xs text-stealth-400">Dated wheat and cocoa contracts roll one month before delivery. Pine rolls after the tenth of the delivery month and uses the last available hourly price each day. Each lookback uses one delivery month.</p>
                       <ul className="mt-2 divide-y divide-stealth-800 text-xs text-stealth-300">
                         {data.availability.symbols.filter(item => item.last_close_date).map(item => (
                           <li key={item.code} className="flex flex-wrap justify-between gap-x-3 py-1.5">

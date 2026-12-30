@@ -98,6 +98,7 @@ def test_invalid_agricultural_histories_never_score(monkeypatch):
 
     monkeypatch.setattr(ag.YahooClient, "fetch_series", fetch)
     monkeypatch.setattr(ag, "wheat_history", lambda today: [])
+    monkeypatch.setattr(ag, "contract_history", lambda code, today: [])
     resolved, _, missing = ag.fetch_agriculture_data(365)
     reasons = {r["code"]: r["reason"] for r in missing}
     assert set(resolved) == {"CC"}

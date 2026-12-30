@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from app.services.commodity_reports import dated_contract, wheat_history
+from app.services.commodity_quotes import contract_history, delivery
 from app.services.ingestion.yahoo_client import YahooClient, YahooClientError, duplicate_histories
 
 
@@ -67,7 +68,7 @@ AGRICULTURE_SYMBOLS: Tuple[AgricultureSymbol, ...] = (
     AgricultureSymbol("DC", "Class III Milk", "dairy", ("DC=F",)),
     AgricultureSymbol("DAIRY_CLASS_IV", "Class IV Milk", "dairy", ("GDK=F",)),
     AgricultureSymbol("LBR", "Lumber", "lumber", ("LBR=F",)),
-    AgricultureSymbol("SYP", "Southern Yellow Pine", "lumber", ("SYP=F",)),
+    AgricultureSymbol("SYP", "Southern Yellow Pine", "lumber", ()),
     AgricultureSymbol("KC", "Coffee", "softs", ("KC=F",)),
     AgricultureSymbol("CC", "Cocoa", "softs", ("CC=F",)),
     AgricultureSymbol("SB", "Sugar", "softs", ("SB=F",)),
@@ -142,16 +143,22 @@ def fetch_agriculture_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dict[s
         tickers = instrument.tickers
         if code in ("MW", "CC"):
             tickers = (dated_contract(code, today),) + tickers
+        if code == "SYP":
+            tickers = (delivery(code, today),)
         info = {"code": code, "name": instrument.name, "group": instrument.group,
                 "attempted_tickers": list(tickers)}
         details[code] = info
         # RS=F resolves to NYMEX, not the ICE Futures US canola contract.
-        reasons[code] = ("No verified ICE canola feed" if code == "RS" else
+        reasons[code] = ("No verified daily ICE canola price history" if code == "RS" else
                          "No usable daily history from the provider")
         for ticker in tickers:
             try:
-                rows = (wheat_history(today) if code == "MW" else
-                        client.fetch_series(ticker=ticker, start_date=start, end_date=end, interval="1d"))
+                if code == "MW":
+                    rows = wheat_history(today)
+                elif code == "SYP":
+                    rows = contract_history(code, today)
+                else:
+                    rows = client.fetch_series(ticker=ticker, start_date=start, end_date=end, interval="1d")
                 if any(row.get("ticker") != ticker for row in rows):
                     reasons[code] = "Wrong contract in price history"
                     continue
@@ -160,7 +167,7 @@ def fetch_agriculture_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dict[s
                 continue
             info["points"] = len(series)
             if len(series) < 30:
-                reasons[code] = "Fewer than 30 daily prices"
+                reasons[code] = f"Only {len(series)} daily prices available (30 required)"
                 continue
             candidates[code] = series
             age = (today - series.index[-1].date()).days
@@ -174,6 +181,9 @@ def fetch_agriculture_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dict[s
                 info.update(ticker=ticker, last_close_date=series.index[-1].date().isoformat(),
                             current_price=round(float(series.iloc[-1]), 4),
                             source="MIAX daily settlement" if code == "MW" else "Yahoo Finance")
+                if code == "SYP":
+                    info.update(source="Yahoo Finance hourly bars", bar_start=rows[-1]["bar_start"],
+                                bar_volume=rows[-1]["bar_volume"], unit="USD per 1,000 board feet")
                 del reasons[code]
                 break
 
@@ -466,8 +476,11 @@ def _volatility_stability_score(composite_returns: pd.Series) -> float:
 def _correlation_stability_score(group_returns: Dict[str, pd.Series]) -> float:
     if len(group_returns) < 2:
         return 50.0
-    frame = pd.DataFrame(group_returns).dropna().tail(60)
-    if frame.shape[0] < 12:
+    return _correlation_window(pd.DataFrame(group_returns).dropna().tail(60))
+
+
+def _correlation_window(frame: pd.DataFrame) -> float:
+    if frame.shape[0] < 12 or frame.shape[1] < 2:
         return 50.0
     corr = frame.corr().values
     upper = corr[np.triu_indices_from(corr, k=1)]
@@ -772,144 +785,37 @@ def _build_component_history(
     composite_returns: pd.Series,
     days: int,
 ) -> List[Dict[str, Any]]:
-    if composite_returns.empty:
+    """Reconstruct each point with the same input definitions and scoring as the headline."""
+    if composite_returns.empty or not series_map:
         return []
+    sessions = composite_returns.tail(days).index
+    complete = pd.DataFrame(group_returns).sort_index().dropna()
+    groups_by_code = {item.code: item.group for item in AGRICULTURE_SYMBOLS}
+    # Calculate on each contract's actual observations before aligning markets.
+    # On a holiday reuse its last known changes for at most seven calendar days.
+    moves = {}
+    for code, series in series_map.items():
+        observed = series.dropna().sort_index()
+        moves[code] = pd.DataFrame({
+            f"{n}d": observed.pct_change(n, fill_method=None) * 100 for n in LOOKBACK_WINDOWS
+        }).reindex(sessions, method="ffill", tolerance=pd.Timedelta(days=7)).to_dict("records")
 
-    prices = pd.DataFrame(series_map).sort_index().ffill().dropna(how="all")
-    if prices.empty:
-        return []
-
-    composite_index = (1.0 + composite_returns).cumprod()
-    comp20 = (composite_index / composite_index.shift(20) - 1.0) * 100.0
-    comp_vol = composite_returns.rolling(60).std(ddof=0) * 100.0
-
-    group20: Dict[str, pd.Series] = {}
-    for group, returns in group_returns.items():
-        group_index = (1.0 + returns).cumprod()
-        group20[group] = (group_index / group_index.shift(20) - 1.0) * 100.0
-
-    ch5 = (prices / prices.shift(5) - 1.0) * 100.0
-    ch20 = (prices / prices.shift(20) - 1.0) * 100.0
-    ch60 = (prices / prices.shift(60) - 1.0) * 100.0
-    ch120 = (prices / prices.shift(120) - 1.0) * 100.0
-
-    group_frame = pd.DataFrame(group_returns).dropna(how="all")
-
-    points: List[Dict[str, Any]] = []
-    for timestamp in composite_returns.index:
-        vol = _safe_float(comp_vol.get(timestamp))
-        vol_score = _clamp(100.0 - ((vol or 0.0) / 3.0) * 100.0, 0.0, 100.0) if vol is not None else 50.0
-
-        comp20_value = _safe_float(comp20.get(timestamp))
-        comp_sign = 0 if comp20_value is None or abs(comp20_value) < 0.2 else (1 if comp20_value > 0 else -1)
-
-        trend_total = 0
-        trend_match = 0
-        group_changes_today: List[float] = []
-        if comp_sign != 0:
-            for series in group20.values():
-                gv = _safe_float(series.get(timestamp))
-                if gv is None:
-                    continue
-                group_changes_today.append(gv)
-                gsign = 0 if abs(gv) < 0.2 else (1 if gv > 0 else -1)
-                if gsign == 0:
-                    continue
-                trend_total += 1
-                if gsign == comp_sign:
-                    trend_match += 1
-            trend_score = _clamp((trend_match / trend_total) * 100.0, 0.0, 100.0) if trend_total else 50.0
-        else:
-            trend_score = 55.0
-            for series in group20.values():
-                gv = _safe_float(series.get(timestamp))
-                if gv is not None:
-                    group_changes_today.append(gv)
-
-        window = group_frame.loc[:timestamp].tail(60)
-        if window.shape[1] >= 2 and window.shape[0] >= 12:
-            corr = window.corr().values
-            upper = corr[np.triu_indices_from(corr, k=1)]
-            if upper.size > 0:
-                avg_corr = float(np.mean(upper))
-                dispersion = float(np.std(upper))
-                corr_score = _clamp(((avg_corr + 1.0) / 2.0) * 100.0 - dispersion * 25.0, 0.0, 100.0)
-            else:
-                corr_score = 50.0
-        else:
-            corr_score = 50.0
-
-        def sign_score(value: Optional[float]) -> Optional[float]:
-            if value is None:
-                return None
-            return 50.0 if value > 0 else 0.0
-
-        breadth_values: List[float] = []
-        for code in prices.columns:
-            v20 = _safe_float(ch20[code].get(timestamp)) if code in ch20.columns else None
-            v60 = _safe_float(ch60[code].get(timestamp)) if code in ch60.columns else None
-            if v20 is None and v60 is None:
-                continue
-            s = 0.0
-            if v20 is not None:
-                s += sign_score(v20) or 0.0
-            if v60 is not None:
-                s += sign_score(v60) or 0.0
-            breadth_values.append(s)
-        breadth_score = _clamp(float(mean(breadth_values)), 0.0, 100.0) if breadth_values else 50.0
-
-        momentum_values: List[float] = []
-        for code in prices.columns:
-            values = [
-                _safe_float(ch5[code].get(timestamp)) if code in ch5.columns else None,
-                _safe_float(ch20[code].get(timestamp)) if code in ch20.columns else None,
-                _safe_float(ch60[code].get(timestamp)) if code in ch60.columns else None,
-                _safe_float(ch120[code].get(timestamp)) if code in ch120.columns else None,
-            ]
-            signs: List[int] = []
-            for value in values:
-                if value is None:
-                    continue
-                signs.append(1 if value > 0 else -1 if value < 0 else 0)
-            if len(signs) < 2:
-                continue
-            agreement = max(signs.count(-1), signs.count(0), signs.count(1)) / len(signs)
-            momentum_values.append(agreement * 100.0)
-        momentum_score = _clamp(float(mean(momentum_values)), 0.0, 100.0) if momentum_values else 50.0
-
-        if len(group_changes_today) >= 2:
-            dispersion = float(np.std(group_changes_today))
-            opposed = any(v > 0 for v in group_changes_today) and any(v < 0 for v in group_changes_today)
-            divergence_penalty = _clamp(dispersion * 1.1 + (6.0 if opposed else 0.0), 0.0, 25.0)
-        else:
-            divergence_penalty = 0.0
-
-        stability_score = _clamp(
-            0.25 * trend_score
-            + 0.20 * vol_score
-            + 0.20 * corr_score
-            + 0.20 * breadth_score
-            + 0.15 * momentum_score
-            - divergence_penalty,
-            0.0,
-            100.0,
+    points = []
+    for i, timestamp in enumerate(sessions):
+        symbols, changes_by_group = {}, {}
+        for code, records in moves.items():
+            changes = {key: _safe_float(value) for key, value in records[i].items()}
+            symbols[code] = {"changes": changes}
+            if changes.get("20d") is not None and code in groups_by_code:
+                changes_by_group.setdefault(groups_by_code[code], []).append(changes["20d"])
+        # calculate_sector_scores averages member moves and rounds before scoring.
+        groups = {group: {"changes": {"20d": round(float(mean(values)), 2)}}
+                  for group, values in changes_by_group.items()}
+        components = calculate_stability_score(
+            groups, symbols, composite_returns.loc[:timestamp].tail(60),
+            _correlation_window(complete.loc[:timestamp].tail(60)),
         )
-
-        points.append(
-            {
-                "date": timestamp.strftime("%Y-%m-%d"),
-                "trend_agreement": round(trend_score, 2),
-                "volatility_stability": round(vol_score, 2),
-                "correlation_stability": round(corr_score, 2),
-                "breadth": round(breadth_score, 2),
-                "momentum_consistency": round(momentum_score, 2),
-                "divergence_penalty": round(divergence_penalty, 2),
-                "stability_score": round(stability_score, 2),
-            }
-        )
-
-    if len(points) > days:
-        return points[-days:]
+        points.append({"date": timestamp.strftime("%Y-%m-%d"), **components})
     return points
 
 

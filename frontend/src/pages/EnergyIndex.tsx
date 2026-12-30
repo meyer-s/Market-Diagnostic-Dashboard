@@ -1,3 +1,4 @@
+import { ChicagoEthanol, type EthanolReference } from "../components/CommodityPrices";
 import { chartDates, marketWindow } from "../utils/marketWindow";
 import { formatDateTime } from "../utils/styleUtils";
 import { priorSpot } from "../utils/energyDates";
@@ -74,6 +75,7 @@ type EnergyOverview = {
   availability: {
     available_count: number;
     total_configured: number;
+    price_reference?: EthanolReference | null;
     ethanol_cash?: { price: number; report_date: string; url: string } | null;
     missing_symbols?: Array<{ code: string; name: string; reason?: string }>;
   };
@@ -437,10 +439,12 @@ function FuturesTable({
   symbols,
   missing = [],
   cash,
+  reference,
   groups,
   surfaceClassName = "surface-card",
 }: {
   symbols: SymbolRow[];
+  reference?: EthanolReference | null;
   cash?: EnergyOverview["availability"]["ethanol_cash"];
   missing?: EnergyOverview["availability"]["missing_symbols"];
   groups?: GroupRow[];
@@ -493,6 +497,7 @@ function FuturesTable({
           </tbody>
         </table>
       </DataScroller>
+      <ChicagoEthanol reference={reference} />
       {cash && (
         <p className="mt-3 text-xs text-stealth-300">
           Iowa cash ethanol · $<span className="font-mono">{cash.price.toFixed(4)}</span>/gal ·{" "}
@@ -1228,7 +1233,7 @@ function BiofuelsPanel({
   return (
     <div className={`surface-card self-start p-3 sm:p-4 ${compact ? "h-full" : ""}`.trim()}>
       <div className={`flex flex-wrap items-start justify-between ${compact ? "mb-2 gap-2" : "mb-3 gap-3"}`}>
-        <CardHeader kicker="Feedstocks and Blendstocks — Indexed to 100" title="Biofuels and combustibles" tooltipText="Tracks whether biofuel-linked contracts like ethanol and soybean oil are leading or lagging the refined petroleum chain. This helps surface where incremental fuel demand is showing up first." />
+        <CardHeader kicker="Feedstocks and Blendstocks — Indexed to 100" title="Biofuels and combustibles" tooltipText="Compares active biofuel inputs with the refined petroleum chain. This helps surface where incremental fuel demand is showing up first." />
         <div className="flex flex-wrap gap-2">
           {availableCodes.map((code) => (
             <LegendPill key={code} color={BIOFUEL_COLORS[code] ?? "#94a3b8"}>{code}</LegendPill>
@@ -1238,7 +1243,7 @@ function BiofuelsPanel({
 
       <div className={`grid md:grid-cols-4 ${compact ? "mb-3 gap-2" : "mb-4 gap-3"}`}>
         <StatTile label="Leadership" value={leadership.label} tone={leadership.tone} detail="Relative move of biofuel-linked contracts vs refined products." />
-        <StatTile label="Biofuel Basket" value={latestBiofuelBasket != null ? latestBiofuelBasket.toFixed(1) : "—"} tone="text-emerald-300" detail="Average of ethanol and soybean oil." />
+        <StatTile label="Biofuel Basket" value={latestBiofuelBasket != null ? latestBiofuelBasket.toFixed(1) : "—"} tone="text-emerald-300" detail={biofuelCodes.length ? biofuelCodes.map(code => labelByCode[code] ?? code).join(" · ") : "No active inputs."} />
         <StatTile label="Refined Basket" value={latestRefinedBasket != null ? latestRefinedBasket.toFixed(1) : "—"} tone="text-orange-300" detail="Average of RBOB and heating oil." />
         <StatTile label="Spread" value={rotationSpread != null ? fmt(rotationSpread, 1) : "—"} tone={leadership.tone} detail={spreadDelta != null ? `${fmt(spreadDelta, 1)} pts vs start of window` : "Indexed biofuel minus refined spread."} />
       </div>
@@ -1873,7 +1878,7 @@ export default function EnergyIndex() {
           />
         </div>
 
-        <FuturesTable symbols={overview.symbols} missing={overview.availability.missing_symbols} cash={overview.availability.ethanol_cash} groups={overview.groups} surfaceClassName="surface-card-strong" />
+        <FuturesTable symbols={overview.symbols} missing={overview.availability.missing_symbols} cash={overview.availability.ethanol_cash} reference={overview.availability.price_reference} groups={overview.groups} surfaceClassName="surface-card-strong" />
       </section>
 
       {hasSupplyPricePanel && prices && (

@@ -29,7 +29,8 @@ def record_publication(db, code, stamp, data):
         "score": data["stability_score"],
         "available": coverage.get("available_symbol_count", coverage.get("available_count")),
         "quotes": [
-            {k: item.get(k) for k in ("code", "ticker", "last_close_date", "current_price")}
+            {k: item[k] for k in ("code", "ticker", "last_close_date", "current_price",
+                                  "bar_start", "bar_volume") if k in item}
             for item in symbols
         ],
         "excluded": {item["code"]: item.get("reason") for item in coverage.get("missing_symbols", [])},
@@ -54,10 +55,10 @@ def summarize(rows):
         if len(row["quotes"]) != row["available"]:
             issues.append([row["as_of"], "coverage count"])
         for quote in row["quotes"]:
-            code, ticker, price = quote["code"], quote["ticker"], quote["current_price"]
+            code, ticker, price = quote.get("code"), quote.get("ticker"), quote.get("current_price")
             try:
                 age = (day - datetime.fromisoformat(quote["last_close_date"]).date()).days
-            except (TypeError, ValueError):
+            except (KeyError, TypeError, ValueError):
                 age = -1
             if (not code or not ticker or code in codes or ticker in tickers
                     or code in row["excluded"] or not 0 <= age <= 7
