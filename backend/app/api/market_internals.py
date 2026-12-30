@@ -9,6 +9,7 @@ import httpx
 import pandas as pd
 from fastapi import APIRouter, Query
 
+from app.services.exchange_reports import reported_history
 from app.services.ingestion.yahoo_client import download_batch, symbol_history
 from app.services.endpoint_response_cache import (
     load_response_snapshot,
@@ -270,7 +271,7 @@ def _fetch_exchange_universe() -> dict[str, list[str]]:
             exch = (row.get("Exchange") or "").upper()
             if exch == "N":
                 nyse.add(symbol)
-            elif exch in {"A", "P"}:
+            elif exch == "A":  # NYSE American only. P identifies NYSE Arca.
                 amex.add(symbol)
             elif exch == "Q":
                 nasdaq.add(symbol)
@@ -672,7 +673,7 @@ def _build_market_internals_overview(
     shared_snapshot,
 ) -> dict[str, object]:
     now = datetime.now(timezone.utc)
-    cache_key = f"market-internals:overview:v2:{days}"
+    cache_key = f"market-internals:overview:v3:{days}"
     cached = _cached_by_days.get(days)
     if cached:
         cached_at = cached.get("cached_at")
@@ -901,11 +902,16 @@ def _refresh_in_progress_fallback(
     }
 
 
+@router.get("/market-internals/reported-history")
+def get_reported_history(days: int = Query(90, ge=30, le=365)):
+    return reported_history(days)
+
+
 @router.get("/market-internals/overview")
 def get_market_internals_overview(
     days: int = Query(90, ge=30, le=365),
 ) -> dict[str, object]:
-    cache_key = f"market-internals:overview:v2:{days}"
+    cache_key = f"market-internals:overview:v3:{days}"
     shared_snapshot = load_response_snapshot(cache_key)
     if (
         shared_snapshot is not None

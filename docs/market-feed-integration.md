@@ -58,3 +58,11 @@ The [IBKR paper gateway connection](issues/deferred-ibkr-paper-gateway.md) is a 
 ~~~sh
 python -c "from datetime import datetime, timezone; from app.services.commodity_reports import wheat_history; print(len(wheat_history(datetime.now(timezone.utc).date(), bootstrap=True)))"
 ~~~
+
+## Reported exchange histories
+
+The scheduled ETL publishes a shared snapshot for /api/market-internals/reported-history. The 90, 180 and 365 day windows count calendar days ending today in New York and show completed US stock sessions only. Opening Volume & Breadth reads the snapshot. The separate /overview request still requires all six measures. The reported series do not change model scores, establish representative coverage, or fill missing highs, lows or directional volumes.
+
+- [Cboe daily files](https://www.cboe.com/markets/us/equities/market-statistics/historical-market-volume/) give executed shares by venue. Compare the NYSE (N), NASDAQ (Q) and NYSE American (A) rows with the monthly files after each month closes. Check shares and trades against the sum of the three tapes. NYSE Arca (P) is a separate venue.
+- [Nasdaq Trader annual data](https://www.nasdaqtrader.com/Trader.aspx?id=DailyMarketFiles) supplies Advances, Declines and Unchanged. Check the date and totals against the published CSV. For a second check, sum Cboe Tape C across all market centers including off-exchange reporting facilities. Withhold counts for dates with missing fields or when consolidated trades or shares differ by more than 2 percent relative to Cboe. This tolerance is a local quality rule. It flags large discrepancies and cannot validate the direction of individual issues.
+- Verify each panel's observation date, retrieval time, number of completed sessions and withheld rows. The check time stays unchanged on provider failures. A lag of more than seven calendar days marks the series historical. Keep the prior year in the shared snapshot at rollover because Nasdaq may retire its previous annual download. Review the new file's schema and coverage before treating gaps as market activity.

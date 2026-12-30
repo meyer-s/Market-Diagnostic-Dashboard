@@ -103,7 +103,7 @@ const breadthBucket = {
 describe("site-polish route contracts", () => {
   beforeEach(() => {
     apiFetchMock.mockReset();
-    useApiMock.mockReset();
+    useApiMock.mockReset().mockReturnValue({ data: null, loading: false, error: null });
     localStorage.setItem("live-news:news", "off");
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
   });
@@ -283,7 +283,7 @@ describe("site-polish route contracts", () => {
 
     render(<VolumeBreadthTools />);
 
-    expect(await screen.findByRole("heading", { name: "No usable exchange snapshots" })).not.toBeNull();
+    expect(await screen.findByRole("heading", { name: "Full breadth unavailable" })).not.toBeNull();
     expect(screen.getByText("0 of 3 exchanges representative")).not.toBeNull();
     expect(screen.getAllByText(/did not return enough fields/)).toHaveLength(2);
     expect(screen.getByText(/NYSE declining volume has no verified source/)).not.toBeNull();

@@ -65,6 +65,12 @@ async def scheduled_etl_job():
             except Exception as exc:
                 logger.warning("Daily close review unavailable (%s)", type(exc).__name__)
 
+            try:
+                from app.services.exchange_reports import refresh_exchange_reports
+                await asyncio.to_thread(refresh_exchange_reports)
+            except Exception as exc:
+                logger.warning("Exchange reports unavailable (%s)", type(exc).__name__)
+
             # --- AAS Data Ingestion ---
             logger.info("📊 Ingesting AAS data (crypto & macro)...")
             try:

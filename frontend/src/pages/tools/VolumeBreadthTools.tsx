@@ -10,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import { apiFetch, getErrorMessage } from "../../utils/apiUtils";
+import ExchangeHistory from "../../components/ExchangeHistory";
 import { CHART_MARGIN } from "../../utils/chartUtils";
 import {
   dataQualityEvidenceState,
@@ -474,13 +475,16 @@ export default function VolumeBreadthTools() {
         </fieldset>
       </header>
 
+      <ExchangeHistory days={trendPeriod} />
+
+      <h2 className="text-lg font-semibold text-white">Combined breadth measures</h2>
       {status === "loading" && !data && (
         <div
           className="primary-card p-5 text-sm leading-6 text-stealth-200"
           role="status"
           aria-live="polite"
         >
-          <p className="font-semibold text-stealth-100">Loading exchange breadth</p>
+          <p className="font-semibold text-stealth-100">Checking combined breadth</p>
           <p className="mt-1">
             Historical breadth can take longer than snapshot data. This request stops after
             20 seconds and will offer a retry rather than waiting indefinitely.
@@ -505,7 +509,7 @@ export default function VolumeBreadthTools() {
           role="alert"
         >
           <h2 className="text-base font-semibold text-amber-100">
-            {data ? "Breadth refresh did not complete" : "Breadth data is unavailable"}
+            {data ? "Breadth refresh did not complete" : "Combined breadth is unavailable"}
           </h2>
           <p className="mt-2 text-sm leading-6 text-amber-50/90">{error}</p>
           {data && (
@@ -532,11 +536,11 @@ export default function VolumeBreadthTools() {
               aria-labelledby="breadth-empty-response"
             >
               <h2 id="breadth-empty-response" className="text-base font-semibold text-amber-100">
-                No usable exchange snapshots
+                Full breadth unavailable
               </h2>
               <p className="mt-2 text-sm leading-6 text-amber-50/90">
-                No exchange has a complete, current set of breadth readings. Listing counts
-                alone cannot tell us how many stocks advanced or declined.
+                No exchange has all six readings for the combined view. Reported issue counts
+                and venue totals above are independent of this check.
               </p>
               <button
                 type="button"
@@ -646,7 +650,7 @@ export default function VolumeBreadthTools() {
             <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-stealth-300">
               <li>Exchange universes come from Nasdaq symbol-directory files refreshed daily.</li>
               <li>
-                Each exchange needs at least 20 dates with advancing and declining stocks,
+                The combined view needs at least 20 dates per exchange with advancing and declining stocks,
                 up and down volume, and new highs and lows. The latest date must include all
                 six readings and be at most seven days old.
               </li>
