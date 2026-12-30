@@ -1045,7 +1045,7 @@ def get_breadth_health_components(days: int = Query(90, ge=1, le=365)):
     from datetime import datetime, timedelta
 
     import numpy as np
-    import yfinance as yf
+    from app.services.ingestion.yahoo_client import download_batch
 
     now = datetime.utcnow()
     cached = _BREADTH_HEALTH_COMP_CACHE
@@ -1061,7 +1061,7 @@ def get_breadth_health_components(days: int = Query(90, ge=1, le=365)):
     start_date = (now - timedelta(days=fetch_days)).strftime("%Y-%m-%d")
 
     try:
-        raw = yf.download(
+        raw = download_batch(
             tickers=_BREADTH_PROXY_TICKERS,
             start=start_date,
             auto_adjust=True,

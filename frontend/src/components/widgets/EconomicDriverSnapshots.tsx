@@ -47,6 +47,7 @@ interface AgricultureOverview {
 }
 
 interface EnergyOverview {
+  warnings?: string[];
   as_of: string;
   regime_label: string;
   composite_score: number;
@@ -63,6 +64,7 @@ interface SnapshotMetric {
 }
 
 interface SnapshotView {
+  warnings?: string[];
   key: "real-estate" | "agriculture" | "energy";
   label: string;
   route: string;
@@ -187,7 +189,7 @@ function SnapshotCell({ snapshot }: { snapshot: SnapshotView }) {
       </div>
 
       <div className="mt-4 flex items-end justify-between gap-3">
-        <span className="text-xs font-medium text-stealth-400">Latest stability</span>
+        <span className="text-xs font-medium text-stealth-400">{snapshot.key === "energy" ? "Latest quote stability" : "Latest stability"}</span>
         <span className={`text-xl font-semibold tabular-nums ${presentation.tone}`}>
           {score.toFixed(1)} <span className="text-xs font-medium text-stealth-400">/ 100</span>
         </span>
@@ -207,6 +209,9 @@ function SnapshotCell({ snapshot }: { snapshot: SnapshotView }) {
       <div className="mt-auto flex items-end justify-between gap-4 pt-4">
         <div className="min-w-0 text-xs">
           <p className={qualityTone}>{qualityLabel}</p>
+          {snapshot.warnings?.map(warning => (
+            <p key={warning} className="mt-1 text-amber-300">{warning}</p>
+          ))}
           <p className="mt-1 truncate text-stealth-500">Updated {formatDateTime(snapshot.asOf)} ET</p>
         </div>
         <Link
@@ -326,6 +331,7 @@ export default function EconomicDriverSnapshots() {
   const energy = energyApi.data
     ? {
         key: "energy",
+        warnings: energyApi.data.warnings,
         label: "Energy",
         route: "/energy",
         regime: energyApi.data.regime_label,

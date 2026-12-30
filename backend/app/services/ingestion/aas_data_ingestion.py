@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, date
 from typing import Optional, Dict, List, Tuple
 from sqlalchemy.orm import Session
 import numpy as np
-import yfinance as yf
 
 from app.models.alternative_assets import (
     CryptoPrice,
@@ -21,6 +20,7 @@ from app.models.alternative_assets import (
     EquityPrice,
 )
 from app.core.db import SessionLocal
+from app.services.ingestion.yahoo_client import symbol_history
 
 logger = logging.getLogger(__name__)
 
@@ -293,11 +293,11 @@ class CryptoDataIngestion:
         result: Dict[str, Optional[float]] = {}
         for symbol, ticker in _YAHOO_CRYPTO_TICKERS.items():
             try:
-                data = yf.download(ticker, period="2d", interval="1d", progress=False)
+                data = symbol_history(ticker, period="2d", interval="1d", auto_adjust=True)
                 if data.empty:
                     result[symbol] = None
                     continue
-                close = data["Close"].squeeze().dropna()
+                close = data["Close"].dropna()
                 result[symbol] = float(close.iloc[-1]) if not close.empty else None
             except Exception as e:
                 logger.warning(f"Yahoo Finance error for {symbol} ({ticker}): {e}")
@@ -311,10 +311,10 @@ class CryptoDataIngestion:
             return {}
         try:
             start = (datetime.utcnow() - timedelta(days=days + 5)).strftime("%Y-%m-%d")
-            data = yf.download(ticker, start=start, interval="1d", progress=False)
+            data = symbol_history(ticker, start=start, interval="1d", auto_adjust=True)
             if data.empty:
                 return {}
-            close = data["Close"].squeeze().dropna()
+            close = data["Close"].dropna()
             result = {}
             for idx, val in close.items():
                 # idx may be a Timestamp or a string depending on yfinance version
@@ -774,15 +774,11 @@ class EquityPriceIngestion:
                 "DXY": "DX-Y.NYB",
             }
             for symbol, ticker in symbol_map.items():
-                data = yf.download(ticker, period="120d", progress=False, auto_adjust=True)
+                data = symbol_history(ticker, period="120d", auto_adjust=True)
                 if data.empty:
                     continue
-                close_series = data["Close"]
-                if hasattr(close_series, "columns"):
-                    close_series = close_series.iloc[:, 0]
-
-                for date_idx, close_value in close_series.items():
-                    date_key = date_idx.to_pydatetime().replace(hour=0, minute=0, second=0, microsecond=0)
+                for date_idx, close_value in data["Close"].dropna().items():
+                    date_key = datetime.combine(date_idx.date(), datetime.min.time())
                     existing = self.db.query(EquityPrice).filter(
                         EquityPrice.symbol == symbol,
                         EquityPrice.date == date_key

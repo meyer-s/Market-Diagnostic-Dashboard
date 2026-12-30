@@ -44,6 +44,7 @@ type SymbolRow = {
   unit: string;
   ticker: string;
   current_price: number | null;
+  last_close_date?: string;
   changes: Record<string, number | null>;
   momentum_score: number;
   volatility: number | null;
@@ -68,7 +69,11 @@ type EnergyOverview = {
   summary: string;
   groups: GroupRow[];
   symbols: SymbolRow[];
-  availability: { available_count: number; total_configured: number };
+  availability: {
+    available_count: number;
+    total_configured: number;
+    missing_symbols?: Array<{ code: string; name: string; reason?: string }>;
+  };
   warnings: string[];
 };
 
@@ -427,10 +432,12 @@ function GroupSummaryStrip({ groups }: { groups: GroupRow[] }) {
 
 function FuturesTable({
   symbols,
+  missing = [],
   groups,
   surfaceClassName = "surface-card",
 }: {
   symbols: SymbolRow[];
+  missing?: EnergyOverview["availability"]["missing_symbols"];
   groups?: GroupRow[];
   surfaceClassName?: string;
 }) {
@@ -460,6 +467,7 @@ function FuturesTable({
                 <td className="py-2 text-right font-mono text-stealth-200">
                   {sym.current_price != null ? sym.current_price.toFixed(3) : "—"}
                   <span className="ml-1 text-xs text-stealth-600">{sym.unit}</span>
+                  {sym.last_close_date && <span className="block text-xs text-stealth-400">{sym.last_close_date}</span>}
                 </td>
                 {(["5d", "20d", "60d", "120d"] as const).map((k) => (
                   <td key={k} className={`py-2 text-right font-mono text-xs ${changeTone(sym.changes[k])}`}>
@@ -467,6 +475,14 @@ function FuturesTable({
                   </td>
                 ))}
                 <td className="py-2 text-right">{scoreBar(sym.momentum_score)}</td>
+              </tr>
+            ))}
+            {missing.map(item => (
+              <tr key={item.code} className="text-amber-300">
+                <td className="py-2">{item.code} · {item.name}</td>
+                <td className="py-2 text-right" colSpan={6}>
+                  Unavailable{item.reason && ` — ${item.reason}`}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -1555,7 +1571,7 @@ function EnergyMethodologyPanel() {
           <div className="grid grid-cols-2 gap-2 mt-1">
             <div className="bg-stealth-900/50 rounded p-2 text-xs">
               <div className="text-emerald-300 font-semibold">Ethanol (EH=F)</div>
-              <div className="text-stealth-400 mt-0.5">CME corn-derived ethanol futures. History is shorter (~64 trading days available at the 1Y window).</div>
+              <div className="text-stealth-400 mt-0.5">CME corn-derived ethanol futures. Excluded when recent prices are unavailable.</div>
             </div>
             <div className="bg-stealth-900/50 rounded p-2 text-xs">
               <div className="text-sky-300 font-semibold">Soybean Oil (ZL=F)</div>
@@ -1671,7 +1687,11 @@ export default function EnergyIndex() {
   const pumpStress = latestPumpSpread != null && latestPumpSpread > 1.8;
   const hasRetailSpreadPanel = Boolean(prices?.fred_prices.crude_wti_spot?.length && prices?.fred_prices.retail_gasoline?.length);
   const hasCompositePanel = Boolean(history?.stability_history?.length);
-  const hasRadarPanel = Boolean(overview.symbols.length);
+  const hasRadarPanel = ["CL", "BZ", "NG", "HO", "RB"].every(code =>
+    overview.symbols.some(row => row.code === code && row.current_price != null)
+  );
+  const stabilityTone = overview.stability_score >= 70 ? "text-emerald-400"
+    : overview.stability_score < 40 ? "text-rose-400" : "text-amber-400";
   const primarySidePanelCount = Number(hasCompositePanel) + Number(hasRadarPanel);
   const hasSupplyPricePanel = Boolean(prices?.fred_prices.crude_wti_spot?.length && prices?.fred_prices.crude_inventory?.length);
   const partialIssues = [
@@ -1720,6 +1740,12 @@ export default function EnergyIndex() {
         </div>
       )}
 
+      {overview.warnings.length > 0 && (
+        <div role="status" className="rounded-xl border border-amber-400/20 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
+          {overview.warnings.join(" · ")}
+        </div>
+      )}
+
       {/* ── Regime snapshot ───────────────────────────────────────── */}
       <section id="energy-now" aria-labelledby="energy-now-title" className="surface-card-strong scroll-mt-32 p-4 md:p-5">
         <h2 id="energy-now-title" className="sr-only">Current energy market read</h2>
@@ -1727,18 +1753,18 @@ export default function EnergyIndex() {
           <div className="space-y-4">
             <div>
             <p className="text-xs uppercase tracking-[0.16em] text-stealth-500">Energy Stability</p>
-            <p className={`mt-2 text-4xl font-semibold ${biasTone(overview.stability_score)}`}>{overview.stability_score.toFixed(0)}</p>
+            <p className={`mt-2 text-4xl font-semibold ${stabilityTone}`}>{overview.stability_score.toFixed(1)}</p>
             <div
-              aria-label={`Energy stability ${overview.stability_score.toFixed(0)} out of 100`}
+              aria-label={`Energy stability ${overview.stability_score.toFixed(1)} out of 100`}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={overview.stability_score}
               className="mt-2 h-2 w-56 max-w-full rounded-full bg-stealth-700"
               role="progressbar"
             >
-              <div className={`h-2 rounded-full ${overview.stability_score >= 60 ? "bg-emerald-500" : overview.stability_score <= 40 ? "bg-rose-500" : "bg-amber-500"}`} style={{ width: `${overview.stability_score}%` }} />
+              <div className={`h-2 rounded-full ${overview.stability_score >= 70 ? "bg-emerald-500" : overview.stability_score < 40 ? "bg-rose-500" : "bg-amber-500"}`} style={{ width: `${overview.stability_score}%` }} />
             </div>
-            <p className="mt-2 text-xs text-stealth-400">Large absolute moves and high volatility pull this lower. As of {new Date(overview.as_of).toLocaleString()}</p>
+            <p className="mt-2 text-xs text-stealth-400">Large moves and high volatility lower stability. Quotes fetched {new Date(overview.as_of).toLocaleString()}</p>
             </div>
             <p className="max-w-4xl text-sm leading-6 text-stealth-300">{overview.summary}</p>
             <div className="grid gap-2 md:grid-cols-3">
@@ -1750,13 +1776,13 @@ export default function EnergyIndex() {
               />
               <SignalTile
                 label="Pressure Point"
-                title={pumpStress ? "Retail margin still elevated" : "Pump pricing near trend"}
-                tone={pumpStress ? "text-rose-300" : "text-emerald-300"}
+                title={latestPumpSpread == null ? "Pump spread unavailable" : pumpStress ? "Retail margin still elevated" : "Pump pricing near trend"}
+                tone={latestPumpSpread == null ? "text-stealth-400" : pumpStress ? "text-rose-300" : "text-emerald-300"}
                 detail={latestPumpSpread != null ? `Retail gas sits ${money(latestPumpSpread, 3)} over crude-per-gallon.` : "Retail pass-through signal unavailable."}
               />
               <SignalTile
                 label="Cross-Market"
-                title={spreadStress ? "Brent premium signals tightness" : "Brent-WTI spread is contained"}
+                title={spread == null ? "Brent-WTI spread unavailable" : spreadStress ? "Brent premium signals tightness" : "Brent-WTI spread is contained"}
                 tone={spreadStress ? "text-amber-300" : "text-stealth-100"}
                 detail={spread != null ? `Global crude is trading ${money(spread)} over WTI.` : "Spread signal unavailable."}
               />
@@ -1818,7 +1844,7 @@ export default function EnergyIndex() {
           />
         </div>
 
-        <FuturesTable symbols={overview.symbols} groups={overview.groups} surfaceClassName="surface-card-strong" />
+        <FuturesTable symbols={overview.symbols} missing={overview.availability.missing_symbols} groups={overview.groups} surfaceClassName="surface-card-strong" />
       </section>
 
       {hasSupplyPricePanel && prices && (
@@ -1862,12 +1888,6 @@ export default function EnergyIndex() {
           </div>
         </div>
       </section>
-
-      {overview.warnings.length > 0 && (
-        <div className="rounded-xl border border-amber-400/20 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300">
-          {overview.warnings.join(" · ")}
-        </div>
-      )}
 
       <div className="flex items-center justify-end gap-2">
         <SupportingContextTooltip

@@ -1,9 +1,21 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
+from types import SimpleNamespace
+
 import pandas as pd
+import pytest
 
 from app.api import energy as energy_api
 from app.services import energy_index as energy
+
+
+@pytest.fixture(autouse=True)
+def isolated_cache(monkeypatch):
+    monkeypatch.setattr(energy, "_CACHE", {})
+    monkeypatch.setattr(energy, "response_refresh_lock", lambda key: nullcontext())
+    monkeypatch.setattr(energy, "load_response_snapshot", lambda key: None)
+    monkeypatch.setattr(energy, "store_response_snapshot", lambda *args, **kwargs: None)
 
 
 def _series(values: list[float], start: str = "2025-01-01") -> pd.Series:
@@ -12,13 +24,11 @@ def _series(values: list[float], start: str = "2025-01-01") -> pd.Series:
 
 
 def test_energy_stability_falls_when_large_directional_move_increases_pressure(monkeypatch) -> None:
-    energy._CACHE.clear()
-
     calm = _series([100 + 0.05 * i for i in range(220)])
     shock = _series([100 + 0.05 * i for i in range(180)] + [110 + 0.7 * i for i in range(40)])
 
     def futures_fetch(days: int):
-        assert days == 365
+        assert days == energy._QUOTE_WINDOW
         series_map = {
             "CL": shock,
             "BZ": shock * 1.01,
@@ -48,3 +58,97 @@ def test_energy_stability_falls_when_large_directional_move_increases_pressure(m
     assert data["stability_score"] == data["stability_history"][-1]["value"]
     assert "stability_history" not in energy_api.get_energy_overview(days=365)
     assert energy_api.get_energy_overview(days=365, include_stability_history=True)["stability_history"] == data["stability_history"]
+
+
+def _provider_rows(ticker, base, count=140, lag=0):
+    end = pd.Timestamp.now(tz="UTC").date() - pd.Timedelta(days=lag)
+    dates = pd.date_range(end=end, periods=count)
+    return [{"date": str(stamp.date()), "value": base * (1 + i / 10000), "ticker": ticker}
+            for i, stamp in enumerate(dates)]
+
+
+def test_prices_are_validated_before_any_aggregation(monkeypatch):
+    prices = {"CL=F": 77, "BZ=F": 77, "HO=F": 84, "NG=F": 3, "RB=F": 2, "ZL=F": 55}
+    def fetch(self, ticker, **kwargs):
+        if ticker == "EH=F":
+            return _provider_rows(ticker, 2.1, lag=30)
+        rows = _provider_rows(ticker, prices[ticker])
+        if ticker == "BZ=F":
+            rows[-1]["value"] += 0.06
+        if ticker == "ZL=F":
+            rows[0]["ticker"] = "ZS=F"
+        return rows
+
+    monkeypatch.setattr(energy.YahooClient, "fetch_series", fetch)
+    monkeypatch.setattr(energy, "fetch_alt_energy_data", lambda days: {})
+    monkeypatch.setattr(energy, "fetch_fred_prices", lambda days: {})
+    data = energy.calculate_energy_index(90)
+    assert {s["code"] for s in data["symbols"]} == {"NG", "RB"}
+    assert {s["code"] for g in data["groups"] for s in g["components"]} == {"NG", "RB"}
+    reasons = {s["code"]: s["reason"] for s in data["availability"]["missing_symbols"]}
+    assert reasons["CL"] == reasons["BZ"] == "duplicate closing history"
+    assert "range" in reasons["HO"] and "old" in reasons["EH"] and "ticker" in reasons["ZL"]
+    assert len(data["warnings"]) == 5
+    assert not data["radar_history"]
+    assert "HO" not in data["biofuel_comparison"][-1]
+    assert data["stability_score"] == data["symbols"][0]["stability_score"]
+
+
+def test_total_failure_never_supplies_a_neutral_score(monkeypatch):
+    from fastapi import HTTPException
+    from app.services.system_overview_inputs import _get_energy_status, _get_energy_history
+
+    monkeypatch.setattr(energy.YahooClient, "fetch_series", lambda *a, **kw: [])
+    monkeypatch.setattr(energy, "fetch_alt_energy_data", lambda days: {})
+    monkeypatch.setattr(energy, "fetch_fred_prices", lambda days: {})
+    assert _get_energy_status(365) is None
+    assert _get_energy_history(365) == []
+    with pytest.raises(HTTPException) as error:
+        energy_api.get_energy_overview(90)
+    assert error.value.status_code == 503
+    assert "unavailable" in error.value.detail
+
+
+def test_cold_requests_share_quotes_across_chart_ranges(monkeypatch):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    calls = []
+
+    def fetch(days):
+        calls.append(days)
+        time.sleep(0.02)
+        return {"CL": _series([70 + i * 0.01 for i in range(530)])}, [], []
+
+    monkeypatch.setattr(energy, "fetch_energy_futures_data", fetch)
+    monkeypatch.setattr(energy, "fetch_alt_energy_data", lambda days: {})
+    monkeypatch.setattr(energy, "fetch_fred_prices", lambda days: {})
+    with ThreadPoolExecutor(3) as pool:
+        results = list(pool.map(energy.calculate_energy_index, (90, 180, 365)))
+    assert calls == [energy._QUOTE_WINDOW]
+    assert len({(r["as_of"], r["stability_score"], r["composite_score"]) for r in results}) == 1
+    for history in ["stability_history", "composite_history"]:
+        assert [len(r[history]) for r in results] == [90, 180, 365]
+        assert results[0][history] == results[2][history][-90:]
+
+def test_second_worker_reuses_validated_snapshot(monkeypatch):
+    import json
+
+    shared = {}
+
+    def store(key, data, *, cached_at):
+        shared[key] = SimpleNamespace(
+            payload=json.loads(json.dumps(data, allow_nan=False)), cached_at=cached_at,
+            is_fresh=lambda ttl: True,
+        )
+
+    monkeypatch.setattr(energy, "store_response_snapshot", store)
+    monkeypatch.setattr(energy, "load_response_snapshot", shared.get)
+    monkeypatch.setattr(energy, "fetch_energy_futures_data", lambda days: ({"CL": _series([70] * 180)}, [], []))
+    monkeypatch.setattr(energy, "fetch_alt_energy_data", lambda days: {})
+    monkeypatch.setattr(energy, "fetch_fred_prices", lambda days: {})
+    first = energy.calculate_energy_index(90)
+    energy._CACHE.clear()
+    monkeypatch.setattr(energy, "fetch_energy_futures_data", lambda days: pytest.fail("unexpected new download"))
+    second = energy.calculate_energy_index(365)
+    for field in ["as_of", "symbols", "stability_score", "composite_score"]:
+        assert first[field] == second[field]

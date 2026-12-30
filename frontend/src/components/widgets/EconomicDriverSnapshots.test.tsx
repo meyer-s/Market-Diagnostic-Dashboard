@@ -53,6 +53,7 @@ const energy = {
     { label: "Natural Gas", group_composite: 52.15 },
   ],
   availability: { available_count: 6, total_configured: 7 },
+  warnings: ["Ethanol unavailable and excluded from scores"],
 };
 
 const result = (data: unknown, overrides: Record<string, unknown> = {}) => ({
@@ -104,6 +105,7 @@ describe("EconomicDriverSnapshots", () => {
     expect(screen.getByText("Complete · 11/11 inputs")).toBeTruthy();
     expect(screen.getByText("Partial · 22/25 markets")).toBeTruthy();
     expect(screen.getByText("Partial · 6/7 contracts")).toBeTruthy();
+    expect(screen.getByText("Ethanol unavailable and excluded from scores")).toBeTruthy();
     expect(screen.getAllByText(/Updated Sep 18, 2026/)).toHaveLength(3);
     expect(screen.queryByText(/Financing, affordability/)).toBeNull();
     expect(screen.queryByText(/Crop leadership, participation/)).toBeNull();

@@ -144,7 +144,7 @@ def test_market_internals_yahoo_download_has_hard_deadline_and_singleflight(
         provider_finished.set()
         return None
 
-    monkeypatch.setattr(market_internals.yf, "download", hung_download)
+    monkeypatch.setattr("yfinance.download", hung_download)
     monkeypatch.setattr(
         market_internals,
         "_YAHOO_HARD_TIMEOUT_SECONDS",

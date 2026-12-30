@@ -29,17 +29,17 @@ describe("IndicatorCard", () => {
           indicator={{
             code: "BOND_MARKET_STABILITY",
             name: "Bond Market Stability",
-            raw_value: 44.01567,
-            score: 44.01567,
-            state: "YELLOW",
+            raw_value: 79.35,
+            score: 20.654,
+            state: "RED",
             timestamp: new Date().toISOString(),
           }}
         />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("44.02")).not.toBeNull();
-    expect(screen.getByText("Score: 44.0")).not.toBeNull();
-    expect(screen.queryByText(/44\.01567/)).toBeNull();
+    expect(screen.getByText("Stress 79.35")).not.toBeNull();
+    expect(screen.getByText("20.7")).not.toBeNull();
+    expect(screen.queryByText(/20\.654/)).toBeNull();
   });
 });

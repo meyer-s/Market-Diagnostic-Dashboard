@@ -3,8 +3,7 @@ import { Link } from "react-router-dom";
 import DetailsDisclosure from "../ui/DetailsDisclosure";
 import {
   ComposedChart,
-  Bar,
-  Cell,
+  ReferenceArea,
   Line,
   XAxis,
   YAxis,
@@ -14,7 +13,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import { apiFetch, getErrorMessage } from "../../utils/apiUtils";
-import { calculateMovingAverage } from "../../utils/componentUtils";
+import { weeklyChange, inputLabel } from "../../utils/systemHistory";
 import { formatTime } from "../../utils/styleUtils";
 import { CHART_MARGIN } from "../../utils/chartUtils";
 import { STABILITY_THRESHOLDS } from "../../utils/stabilityConstants";
@@ -64,9 +63,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
         
         // Use real historical data from backend
         if (Array.isArray(historyData) && historyData.length > 0) {
-          // Apply 7-day moving average to smooth out daily oscillations
-          const smoothedHistory = calculateMovingAverage(historyData, 'composite_score', 7);
-          setHistory(smoothedHistory);
+          setHistory(historyData);
         } else {
           // Fallback: if no history available, use current data point only
           setHistory([{
@@ -92,7 +89,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
 
   const scoreSeries = history
     .map((point) => point.composite_score)
-    .filter((score): score is number => typeof score === "number");
+    .filter((score): score is number => typeof score === "number" && Number.isFinite(score));
   const scoreAverage = scoreSeries.length
     ? scoreSeries.reduce((sum, score) => sum + score, 0) / scoreSeries.length
     : 0;
@@ -167,23 +164,11 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
   const compositeScore = data.composite_score ?? 0;
   const compositePercentage = Math.min(100, compositeScore);
 
-  // Calculate trend (last 7 days vs previous 7 days average)
-  const averageScore = (points: SystemHistoryPoint[]) =>
-    points.length
-      ? points.reduce((sum, p) => sum + (p.composite_score ?? 0), 0) / points.length
-      : 0;
-  const last7 = history.slice(-7);
-  const prev7 = history.slice(-14, -7);
-  const last7Avg = averageScore(last7);
-  const prev7Avg = prev7.length ? averageScore(prev7) : last7Avg;
-  const trend = last7Avg - prev7Avg;
-  const trendDirection = trend > 2 ? "IMPROVING" : trend < -2 ? "WORSENING" : "STABLE";
-
-  const trendColor = {
-    IMPROVING: "text-green-400",
-    WORSENING: "text-red-400",
-    STABLE: "text-stealth-400",
-  }[trendDirection];
+  const change = weeklyChange(history, data);
+  const trend = change?.points ?? 0;
+  const trendColor = trend > 0 ? "text-green-400" : trend < 0 ? "text-red-400" : "text-stealth-300";
+  const stale = data.stale_codes?.map(inputLabel).join(", ");
+  const missing = data.missing_codes?.map(inputLabel).join(", ");
 
   const periodLabel = trendPeriod === 365 ? "1 year" : trendPeriod === 180 ? "6 months" : "90 days";
   const trendTone = getTrendTone(primarySignal);
@@ -282,24 +267,16 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
             </div>
           </div>
 
-        {/* Weekly Trend */}
-        <div className="space-y-2 min-w-0">
-          <div className="flex items-baseline justify-between gap-1">
-            <span className="text-xs sm:text-sm text-stealth-400 truncate">7-Day Trend</span>
-            <span className={`text-lg sm:text-xl font-bold flex-shrink-0 ${trendColor}`}>
-              {trendDirection}
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-1">
+            <span className="text-xs text-stealth-400 sm:text-sm">7-day change</span>
+            <span className={`text-lg font-bold tabular-nums sm:text-xl ${trendColor}`}>
+              {change ? `${trend > 0 ? "+" : ""}${trend.toFixed(1)}` : "—"}
             </span>
           </div>
-          <div className="relative h-2 bg-stealth-900 rounded-full overflow-hidden">
-            <div
-              className={`absolute left-0 top-0 h-full transition-all duration-500 ${trendColor.replace('text-', 'bg-')}`}
-              style={{ width: `${Math.min(100, Math.abs(trend) * 10)}%` }}
-            />
-          </div>
-          <div className="flex justify-between text-xs gap-1">
-            <span className="text-stealth-400 truncate">Change:</span>
-            <span className="text-stealth-200 flex-shrink-0">{trend > 0 ? '+' : ''}{trend.toFixed(1)}</span>
-          </div>
+          <p className="text-xs leading-5 text-stealth-300">
+            {change ? change.dates : "No reading seven days earlier"}
+          </p>
         </div>
       </div>
 
@@ -339,56 +316,23 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
           </div>
         )}
 
-      {/* Composite Score Chart */}
+      {(stale || missing) && (
+        <p className="text-xs leading-5 text-amber-300">
+          {stale && `Inputs past the model’s age limit — ${stale}. `}
+          {missing && `Missing inputs — ${missing}. `}
+          {data.stale_codes?.some(code => ["UNRATE", "CONSUMER_HEALTH", "SENTIMENT_COMPOSITE"].includes(code))
+            && "Monthly observation dates can precede publication."}
+        </p>
+      )}
+
       {history.length > 0 && (() => {
-        // Convert timestamps to numeric values and ensure unique dates
         const chartData = history.map(item => ({
           ...item,
-          composite_score: item.composite_score ?? 0,
-          timestampNum: new Date(item.timestamp).getTime()
+          timestampNum: Date.parse(item.timestamp.slice(0, 10) + "T00:00:00Z"),
         }));
-        const resolvedChartData = chartData.map((item) => {
-          const red = item.red_count ?? 0;
-          const yellow = item.yellow_count ?? 0;
-          const providedGreen = item.green_count;
-          const totalFromPayload = item.total_count ?? 0;
-          const green =
-            typeof providedGreen === "number"
-              ? providedGreen
-              : totalFromPayload
-              ? Math.max(0, totalFromPayload - red - yellow)
-              : 0;
-          const total = totalFromPayload || red + yellow + green;
-          return {
-            ...item,
-            green_count: green,
-            total_count: total,
-          };
-        });
-        const stabilityBandData = resolvedChartData.map((item) => {
-          const total = item.total_count ?? 0;
-          const red = item.red_count ?? 0;
-          const yellow = item.yellow_count ?? 0;
-          const green = item.green_count ?? 0;
-          const safeTotal = total > 0 ? total : red + yellow + green;
-          const toPercent = (value: number) => (safeTotal ? (value / safeTotal) * 100 : 0);
-          return {
-            ...item,
-            total_count: safeTotal,
-            green_count: green,
-            yellow_count: yellow,
-            red_count: red,
-            green_pct: toPercent(green),
-            yellow_pct: toPercent(yellow),
-            red_pct: toPercent(red),
-            total_pct: safeTotal ? 100 : 0,
-          };
-        });
-        const showStabilityBars = stabilityBandData.some((item) => (item.total_count ?? 0) > 0);
-        const clampPercent = (value: number) => Math.max(0, Math.min(100, value));
-        
-        // Calculate domain with today at the end
-        const timestamps = stabilityBandData.map(d => d.timestampNum);
+        const timestamps = chartData.map(d => d.timestampNum);
+        const low = Math.min(30, Math.floor(scoreLow));
+        const high = Math.max(80, Math.ceil(scoreHigh));
         const minTime = Math.min(...timestamps);
         const maxTime = Math.max(...timestamps);
         
@@ -401,14 +345,15 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
         return (
             <div className="pt-4 border-t border-stealth-700">
             <h4 className="text-sm font-semibold text-stealth-200 mb-4">
-              Composite Score Trend
+              Daily composite score
             </h4>
+            <p className="mb-2 text-xs text-stealth-400">Red below 40 · Yellow from 40 · Green from 70</p>
             <div className="h-56 w-full sm:h-64">
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <ComposedChart
                   accessibilityLayer
-                  aria-label="Composite stability score and state-distribution history"
-                  data={stabilityBandData}
+                  aria-label="Daily stability score with state thresholds at 40 and 70"
+                  data={chartData}
                   margin={CHART_MARGIN}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
@@ -417,16 +362,10 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
                     type="number"
                     domain={[minTime, maxTime]}
                     scale="linear"
-                    ticks={tickPositions}
-                    tickFormatter={(v: number) => {
-                      const date = new Date(v);
-                      const today = new Date();
-                      const isToday = date.toDateString() === today.toDateString();
-                      return isToday ? 'Today' : date.toLocaleDateString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                      });
-                    }}
+                    ticks={minTime === maxTime ? [minTime] : tickPositions}
+                    tickFormatter={(v: number) => new Date(v).toLocaleDateString(undefined, {
+                      month: "short", day: "numeric", timeZone: "UTC",
+                    })}
                     tick={{ fill: "#6b7280", fontSize: 12 }}
                     stroke="#555560"
                   />
@@ -434,17 +373,13 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
                     yAxisId="score"
                     tick={{ fill: "#6b7280", fontSize: 12 }}
                     stroke="#555560"
-                    domain={['dataMin - 5', 'dataMax + 5']}
+                    domain={[low, high]}
+                    ticks={[low, 40, 55, 70, high]}
                     scale="linear"
                   />
-                  {showStabilityBars && (
-                    <YAxis
-                      yAxisId="counts"
-                      orientation="right"
-                      hide
-                      domain={[0, 100]}
-                    />
-                  )}
+                  <ReferenceArea yAxisId="score" y1={low} y2={40} fill="#ef4444" fillOpacity={0.12} />
+                  <ReferenceArea yAxisId="score" y1={40} y2={70} fill="#eab308" fillOpacity={0.10} />
+                  <ReferenceArea yAxisId="score" y1={70} y2={high} fill="#10b981" fillOpacity={0.12} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: "var(--chart-tooltip-bg)",
@@ -454,22 +389,9 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
                     }}
                     labelStyle={{ color: "#a4a4b0", fontSize: 12 }}
                     itemStyle={{ color: "#ffffff", fontSize: 12 }}
-                    formatter={(value: number, name: string | number, item: { dataKey?: unknown; payload?: Record<string, unknown> }) => {
-                      const dataKey = typeof item?.dataKey === "string" ? item.dataKey : "";
-                      const payload = item?.payload ?? {};
-                      if (dataKey === "total_pct") {
-                        const green = payload.green_count ?? 0;
-                        const yellow = payload.yellow_count ?? 0;
-                        const red = payload.red_count ?? 0;
-                        return [
-                          `Green ${green}, Yellow ${yellow}, Red ${red}`,
-                          "Indicator mix",
-                        ];
-                      }
-                      return [`${value.toFixed(1)}`, typeof name === "string" ? name : "Score"];
-                    }}
+                    formatter={(value: number) => [value.toFixed(1), "Daily score"]}
                     labelFormatter={(label: string | number) =>
-                      new Date(label).toLocaleDateString()
+                      new Date(label).toLocaleDateString(undefined, { timeZone: "UTC" })
                     }
                   />
                   <ReferenceLine
@@ -486,53 +408,13 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
                     strokeDasharray="3 3"
                     opacity={0.3}
                   />
-                  {showStabilityBars && (
-                    <>
-                      <defs>
-                        {stabilityBandData.map((item, index) => {
-                          const greenStop = clampPercent(item.green_pct ?? 0);
-                          const yellowStop = clampPercent(
-                            (item.green_pct ?? 0) + (item.yellow_pct ?? 0)
-                          );
-                          return (
-                            <linearGradient
-                              key={`stability-grad-${index}`}
-                              id={`stability-grad-${index}`}
-                              x1="0"
-                              y1="1"
-                              x2="0"
-                              y2="0"
-                            >
-                              <stop offset="0%" stopColor="#10b981" stopOpacity={0.5} />
-                              <stop offset={`${greenStop}%`} stopColor="#10b981" stopOpacity={0.5} />
-                              <stop offset={`${greenStop}%`} stopColor="#eab308" stopOpacity={0.5} />
-                              <stop offset={`${yellowStop}%`} stopColor="#eab308" stopOpacity={0.5} />
-                              <stop offset={`${yellowStop}%`} stopColor="#ef4444" stopOpacity={0.5} />
-                              <stop offset="100%" stopColor="#ef4444" stopOpacity={0.5} />
-                            </linearGradient>
-                          );
-                        })}
-                      </defs>
-                      <Bar
-                        yAxisId="counts"
-                        dataKey="total_pct"
-                        barSize={10}
-                        fill="#10b981"
-                        fillOpacity={0.65}
-                      >
-                        {stabilityBandData.map((_, index) => (
-                          <Cell key={`stability-cell-${index}`} fill={`url(#stability-grad-${index})`} />
-                        ))}
-                      </Bar>
-                    </>
-                  )}
                   <Line
-                    type="monotone"
+                    type="linear"
                     yAxisId="score"
                     dataKey="composite_score"
                     stroke="#60a5fa"
                     strokeWidth={2}
-                    dot={false}
+                    dot={chartData.length === 1}
                     animationDuration={300}
                   />
                 </ComposedChart>

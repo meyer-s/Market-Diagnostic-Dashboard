@@ -7,9 +7,9 @@ from threading import Event, Lock, Thread
 
 import httpx
 import pandas as pd
-import yfinance as yf
 from fastapi import APIRouter, Query
 
+from app.services.ingestion.yahoo_client import download_batch, symbol_history
 from app.services.endpoint_response_cache import (
     load_response_snapshot,
     mark_stale_snapshot,
@@ -297,7 +297,7 @@ def _download_price_volume(symbols: list[str], period: str = "1y") -> tuple[pd.D
 
     for chunk in _chunked(symbols, 500):
         try:
-            frame = yf.download(
+            frame = download_batch(
                 tickers=" ".join(chunk),
                 period=period,
                 interval="1d",
@@ -308,7 +308,7 @@ def _download_price_volume(symbols: list[str], period: str = "1y") -> tuple[pd.D
                 timeout=_YAHOO_TIMEOUT_SECONDS,
             )
         except Exception as exc:
-            logger.warning("yf.download failed for chunk of %d symbols: %s", len(chunk), exc)
+            logger.warning("Yahoo request failed for chunk of %d symbols: %s", len(chunk), exc)
             continue
 
         close_frame, volume_frame = _extract_close_volume(frame)
@@ -382,7 +382,7 @@ def _download_breadth_close(symbols: list[str]) -> pd.DataFrame | None:
 
             def download() -> None:
                 try:
-                    state.frame = yf.download(
+                    state.frame = download_batch(
                         tickers=" ".join(symbols),
                         period="1y",
                         interval="1d",
@@ -443,17 +443,15 @@ def _fetch_breadth_metric_series(
 
     for symbol in candidates:
         try:
-            frame = yf.download(
-                tickers=symbol,
+            frame = symbol_history(
+                symbol,
                 period="1y",
                 interval="1d",
                 auto_adjust=False,
-                progress=False,
-                threads=True,
                 timeout=_YAHOO_TIMEOUT_SECONDS,
             )
         except Exception as exc:
-            logger.debug("yf.download failed for breadth symbol %s: %s", symbol, exc)
+            logger.debug("Yahoo request failed for breadth symbol %s: %s", symbol, exc)
             continue
 
         if frame is None or frame.empty:

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from app.services.energy_index import calculate_energy_index, fetch_generation_mix
 
@@ -11,6 +11,8 @@ def get_energy_overview(
     include_stability_history: bool = False,
 ):
     data = calculate_energy_index(days=days)
+    if data["stability_score"] is None:
+        raise HTTPException(status_code=503, detail="No usable energy prices. " + " ".join(data["warnings"]))
     overview = {
         "as_of": data["as_of"],
         "regime_label": data["regime_label"],

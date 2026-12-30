@@ -118,6 +118,7 @@ export default function IndicatorCard({ indicator, compact = false }: Props) {
 
   const displayName =
     indicator.code === "ANALYST_ANXIETY" ? "Analyst Confidence" : indicator.name;
+  const isPageScore = ["ENERGY_STABILITY", "AGRICULTURE_STABILITY", "REAL_ESTATE_STABILITY"].includes(indicator.code);
   const routePath = resolveIndicatorRoute(indicator.code);
   const freshnessLabel = !lastUpdated ? "No data" : isStale
     ? `Stale · ${timeDisplay}`
@@ -128,7 +129,7 @@ export default function IndicatorCard({ indicator, compact = false }: Props) {
       <div className="indicator-sensor-card primary-card primary-card-hover flex h-full flex-col p-3.5">
         <div className="indicator-sensor-name text-sm leading-6 text-stealth-300">{displayName}</div>
         <div className="indicator-sensor-value mt-1 text-2xl font-semibold">
-          {formatValue(indicator.raw_value, 2)}
+          {formatValue(indicator.score, 1)} <span className="text-xs font-medium text-stealth-400">/ 100</span>
         </div>
         
         {/* Score Trend Sparkline - matches indicator detail pages */}
@@ -137,7 +138,9 @@ export default function IndicatorCard({ indicator, compact = false }: Props) {
         </div>
         
         <div className="indicator-sensor-score-row mt-2 flex items-center justify-between">
-          <span className="indicator-sensor-score text-sm text-stealth-400">Score: {formatValue(indicator.score, 1)}</span>
+          <span className="indicator-sensor-score text-sm text-stealth-400">{isPageScore ? "Model snapshot" : (
+            <>{indicator.code === "BOND_MARKET_STABILITY" ? "Stress" : "Reading"} {formatValue(indicator.raw_value, 2)}</>
+          )}</span>
           <span className="indicator-sensor-state inline-flex items-center" title={indicator.state}>
             <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${stateDotMap[indicator.state]}`}></span>
             <span className="indicator-sensor-state-label sr-only">{indicator.state}</span>

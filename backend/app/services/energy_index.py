@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import combinations
 from math import tanh
 from statistics import mean
 from threading import Lock
@@ -20,6 +21,11 @@ import pandas as pd
 import requests
 
 from app.core.config import settings
+from app.services.endpoint_response_cache import (
+    load_response_snapshot,
+    response_refresh_lock,
+    store_response_snapshot,
+)
 from app.services.ingestion.fred_client import FredClient, FredClientError
 from app.services.ingestion.retry import ProviderRequestError, retry_sync
 from app.services.ingestion.yahoo_client import YahooClient, YahooClientError
@@ -50,7 +56,8 @@ HTTP_HEADERS = {
     "Accept": "application/json",
 }
 
-_CACHE: Dict[int, Dict[str, Any]] = {}
+_CACHE: Dict[str, Any] = {}
+_QUOTE_WINDOW = 1095  # maximum chart range, shared across all page requests
 _CACHE_LOCK = Lock()
 _CACHE_TTL_SECONDS = 20 * 60  # 20 minutes
 
@@ -253,48 +260,85 @@ def _volatility(series: pd.Series, lookback: int = 60) -> Optional[float]:
 # Data fetchers
 # ---------------------------------------------------------------------------
 
+# Broad operational guardrails, not estimates of fair value or exchange limits.
+# A breach withholds the contract for review, never clips its price.
+_PRICE_BOUNDS = {
+    "$/bbl": (5.0, 500.0),
+    "$/MMBtu": (0.10, 50.0),
+    "$/gal": (0.10, 15.0),
+    "c/lb": (5.0, 300.0),
+}
+
+
+def _duplicate_histories(series_map: Dict[str, pd.Series]) -> set[str]:
+    """Compare observed closes by date, allowing for an updating last trade."""
+    duplicates: set[str] = set()
+    for left, right in combinations(series_map, 2):
+        pair = pd.concat([series_map[left], series_map[right]], axis=1, join="inner").tail(21)
+        if len(pair) >= 11 and pair.iloc[:-1, 0].equals(pair.iloc[:-1, 1]):
+            duplicates.update((left, right))
+    return duplicates
+
+
 def fetch_energy_futures_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dict], List[Dict]]:
     client = YahooClient()
-    start = (datetime.utcnow() - timedelta(days=days + 260)).strftime("%Y-%m-%d")
-    end = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%d")
-
-    resolved: Dict[str, pd.Series] = {}
-    availability: List[Dict[str, Any]] = []
-    missing: List[Dict[str, Any]] = []
+    now = datetime.utcnow()
+    start = (now - timedelta(days=days + 260)).strftime("%Y-%m-%d")
+    end = (now + timedelta(days=1)).strftime("%Y-%m-%d")
+    candidates: Dict[str, pd.Series] = {}
+    chosen: Dict[str, str] = {}
+    reasons: Dict[str, str] = {}
 
     for instrument in ENERGY_FUTURES:
-        chosen_ticker: Optional[str] = None
-        chosen_series = pd.Series(dtype="float64")
+        code = instrument.code
+        reasons[code] = "no usable provider history"
         for ticker in instrument.tickers:
             try:
-                rows = client.fetch_series(
-                    ticker=ticker, start_date=start, end_date=end, interval="1d"
-                )
+                rows = client.fetch_series(ticker=ticker, start_date=start, end_date=end, interval="1d")
+                if any(row.get("ticker", ticker) != ticker for row in rows):
+                    reasons[code] = "wrong ticker"
+                    continue
                 series = _series_from_rows(rows)
-                if len(series) >= 30:
-                    chosen_ticker = ticker
-                    chosen_series = series
-                    break
-            except (YahooClientError, Exception):
+            except YahooClientError:
                 continue
+            except (ValueError, TypeError, OSError):
+                continue
+            if len(series) < 30:
+                reasons[code] = "fewer than 30 closes"
+                continue
+            candidates[code] = series
+            chosen[code] = ticker
+            low, high = _PRICE_BOUNDS[instrument.unit]
+            valid = series.between(low, high)
+            if not valid.tail(121).all():
+                reasons[code] = f"outside {low:g}–{high:g} {instrument.unit} validation range"
+            elif series.index[-1].date() > now.date():
+                reasons[code] = "future close date"
+            elif (now.date() - series.index[-1].date()).days > 7:
+                reasons[code] = "last close over 7 days old"
+            else:
+                if not valid.all():
+                    # A remote outlier must not suppress valid current prices.
+                    candidates[code] = series.loc[series.index > series.index[~valid][-1]]
+                del reasons[code]
+                break
 
-        if chosen_ticker is None:
-            missing.append({
-                "code": instrument.code, "name": instrument.name,
-                "group": instrument.group, "attempted_tickers": list(instrument.tickers),
-            })
-            availability.append({
-                "code": instrument.code, "name": instrument.name,
-                "group": instrument.group, "status": "missing", "ticker": None, "points": 0,
-            })
+    # Do this before filtering by unit. Either side of a copied pair can be wrong.
+    for code in _duplicate_histories(candidates):
+        reasons[code] = "duplicate closing history"
+
+    resolved: Dict[str, pd.Series] = {}
+    availability, missing = [], []
+    for instrument in ENERGY_FUTURES:
+        code = instrument.code
+        info = {"code": code, "name": instrument.name, "group": instrument.group}
+        if code in reasons:
+            info["reason"] = reasons[code]
+            missing.append({**info, "attempted_tickers": list(instrument.tickers)})
+            availability.append({**info, "status": "missing", "ticker": None, "points": 0})
         else:
-            resolved[instrument.code] = chosen_series
-            availability.append({
-                "code": instrument.code, "name": instrument.name,
-                "group": instrument.group, "status": "ok",
-                "ticker": chosen_ticker, "points": int(len(chosen_series)),
-            })
-
+            resolved[code] = candidates[code]
+            availability.append({**info, "status": "ok", "ticker": chosen[code], "points": len(resolved[code])})
     return resolved, availability, missing
 
 
@@ -495,7 +539,7 @@ def _build_composite_history(
         return []
 
     df = pd.DataFrame(frames).sort_index()
-    df = df.dropna(how="all").tail(days + 5)
+    df = df.dropna(how="all").tail(days + 120)
     if len(df) < 25:
         return []
 
@@ -543,7 +587,7 @@ def _build_composite_history(
     if total_w > 0:
         composite = composite / total_w
 
-    composite = composite.dropna()
+    composite = composite.dropna().tail(days)
     return [
         {"date": str(idx.date()), "value": round(float(v), 2)}
         for idx, v in composite.items()
@@ -779,18 +823,81 @@ def _regime_summary(
 # Main composite calculation
 # ---------------------------------------------------------------------------
 
+_SNAPSHOT_KEY = "energy-quotes:v1"
+
+
+def _pack_series(series_map: Dict[str, pd.Series]) -> Dict[str, Any]:
+    return {
+        code: {"dates": series.index.strftime("%Y-%m-%d").tolist(), "values": series.tolist()}
+        for code, series in series_map.items()
+    }
+
+
+def _unpack_series(packed: Dict[str, Any]) -> Dict[str, pd.Series]:
+    return {
+        code: pd.Series(item["values"], index=pd.to_datetime(item["dates"]), dtype=float)
+        for code, item in packed.items()
+    }
+
+
+def _refresh_quotes(window: int) -> None:
+    """Share validated inputs across API workers and the scheduler, preserving quote time."""
+    key = f"{_SNAPSHOT_KEY}:{window}"
+    with response_refresh_lock(key):
+        saved = load_response_snapshot(key)
+        if saved and saved.is_fresh(saved.payload["ttl"]):
+            data = saved.payload
+            stamp = saved.cached_at
+            futures = (_unpack_series(data["futures"]), data["availability"], data["missing"])
+            alt = _unpack_series(data["alt"])
+            prices = data["prices"]
+        else:
+            stamp = datetime.utcnow()
+            futures = fetch_energy_futures_data(window)
+            alt = fetch_alt_energy_data(window)
+            prices = fetch_fred_prices(window)
+            data = {
+                "ttl": _CACHE_TTL_SECONDS if futures[0] else 60,
+                "futures": _pack_series(futures[0]), "availability": futures[1], "missing": futures[2],
+                "alt": _pack_series(alt), "prices": prices,
+            }
+            store_response_snapshot(key, data, cached_at=stamp)
+        _CACHE.update(
+            timestamp=stamp, ttl=data["ttl"], window=window,
+            futures=futures, alt=alt, prices=prices, views={},
+        )
+
+
 def calculate_energy_index(days: int = 365) -> Dict[str, Any]:
-    """Build the full energy index payload — cached for 20 minutes."""
-    now = datetime.utcnow()
+    """Only the chart window varies across home and detail requests."""
+    window = max(_QUOTE_WINDOW, days)
     with _CACHE_LOCK:
-        cached = _CACHE.get(days)
-        if cached and (now - cached["timestamp"]).total_seconds() < _CACHE_TTL_SECONDS:
-            return cached["data"]
+        if (_CACHE.get("window") != window
+                or (datetime.utcnow() - _CACHE["timestamp"]).total_seconds() >= _CACHE["ttl"]):
+            _refresh_quotes(window)
+        views = _CACHE["views"]
+        if days in views:
+            return views[days]
+        stamp = _CACHE["timestamp"]
+        series_map, availability, missing = _CACHE["futures"]
+        cutoff = (stamp - timedelta(days=days + 30)).date().isoformat()
+        prices = {key: [row for row in rows if row["date"] >= cutoff] for key, rows in _CACHE["prices"].items()}
+        data = _build_energy_view(days, stamp, series_map, availability, missing, _CACHE["alt"], prices)
+        # Bound the number of arbitrary query windows retained in memory.
+        if days in (90, 180, 365, 1095):
+            views[days] = data
+        return data
 
-    series_map, availability, missing = fetch_energy_futures_data(days)
-    alt_series = fetch_alt_energy_data(days)
-    fred_prices = fetch_fred_prices(days)
 
+def _build_energy_view(
+    days: int,
+    now: datetime,
+    series_map: Dict[str, pd.Series],
+    availability: List[Dict],
+    missing: List[Dict],
+    alt_series: Dict[str, pd.Series],
+    fred_prices: Dict[str, List[Dict[str, Any]]],
+) -> Dict[str, Any]:
     # Build per-symbol metadata
     symbol_data: Dict[str, Dict[str, Any]] = {}
     for instrument in ENERGY_FUTURES:
@@ -808,6 +915,7 @@ def calculate_energy_index(days: int = 365) -> Dict[str, Any]:
             "group": instrument.group,
             "unit": instrument.unit,
             "ticker": instrument.tickers[0],
+            "last_close_date": str(series.index[-1].date()),
             "current_price": round(current, 4) if current is not None else None,
             "changes": {k: round(v, 2) if v is not None else None for k, v in changes.items()},
             "momentum_score": round(score, 2),
@@ -870,7 +978,7 @@ def calculate_energy_index(days: int = 365) -> Dict[str, Any]:
     # Composite score (weighted sum of group means). Applying the full group
     # weight to every member overweights groups with multiple symbols and makes
     # the latest value incomparable with the correctly grouped history.
-    composite_score = 50.0
+    composite_score = None
     if effective_weights and groups:
         weighted_sum = 0.0
         total_w = 0.0
@@ -880,7 +988,7 @@ def calculate_energy_index(days: int = 365) -> Dict[str, Any]:
             total_w += w / 100.0
         composite_score = round(weighted_sum / total_w if total_w > 0 else 50.0, 2)
 
-    stability_score = 50.0
+    stability_score = None
     if effective_weights and groups:
         weighted_sum = 0.0
         total_w = 0.0
@@ -892,6 +1000,13 @@ def calculate_energy_index(days: int = 365) -> Dict[str, Any]:
 
     history = _build_composite_history(series_map, symbol_data, effective_weights, days)
     stability_history = _build_stability_history(series_map, symbol_data, effective_weights, days)
+    # Per-contract calendars can differ. At the current endpoint, use the same
+    # per-contract lookbacks and rounded group scores as the headline.
+    if series_map:
+        last_session = max(str(series.index[-1].date()) for series in series_map.values())
+        for points, score in ((history, composite_score), (stability_history, stability_score)):
+            if points and points[-1]["date"] == last_session:
+                points[-1]["value"] = score
     alt_comparison = _build_alt_comparison(alt_series, days)
     biofuel_comparison = _build_indexed_history(series_map, ("RB", "HO", "EH", "ZL"), days)
     radar_history = _build_radar_history(series_map)
@@ -915,10 +1030,11 @@ def calculate_energy_index(days: int = 365) -> Dict[str, Any]:
 
     data: Dict[str, Any] = {
         "as_of": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "regime_label": _regime_label(composite_score),
+        "regime_label": _regime_label(composite_score) if composite_score is not None else "Unavailable",
         "composite_score": composite_score,
         "stability_score": stability_score,
-        "summary": _regime_summary(composite_score, wti_20d, ng_20d, gas_latest, inv_latest, biofuel_20d),
+        "summary": _regime_summary(composite_score, wti_20d, ng_20d, gas_latest, inv_latest, biofuel_20d)
+        if composite_score is not None else "No energy contracts passed validation.",
         "groups": list(groups.values()),
         "symbols": list(symbol_data.values()),
         "composite_history": history,
@@ -937,10 +1053,9 @@ def calculate_energy_index(days: int = 365) -> Dict[str, Any]:
             "available_count": len(series_map),
             "total_configured": len(ENERGY_FUTURES),
         },
-        "warnings": [f"Missing: {', '.join(m['code'] for m in missing)}"] if missing else [],
+        "warnings": [
+            f"{item['name']} ({item['code']}) unavailable and excluded from scores — {item['reason']}"
+            for item in missing
+        ],
     }
-
-    with _CACHE_LOCK:
-        _CACHE[days] = {"timestamp": now, "data": data}
-
     return data

@@ -7,7 +7,8 @@ from statistics import mean
 from typing import Any
 
 import pandas as pd
-import yfinance as yf
+
+from app.services.ingestion.yahoo_client import download_batch
 
 
 SECTOR_SYMBOLS = ["XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"]
@@ -275,7 +276,7 @@ def _download_universe(symbols: list[str], period: str = "2y") -> pd.DataFrame:
     if not symbols:
         return pd.DataFrame()
 
-    return yf.download(
+    return download_batch(
         tickers=" ".join(symbols),
         period=period,
         interval="1d",

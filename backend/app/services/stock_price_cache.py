@@ -7,11 +7,11 @@ import threading
 from typing import Optional
 
 import pandas as pd
-import yfinance as yf
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models.stock_price_bar import StockPriceBar
+from app.services.ingestion.yahoo_client import symbol_history
 from app.utils.db_helpers import get_db_session
 
 
@@ -39,21 +39,6 @@ def _normalize_source_label(source: object) -> str:
     if cleaned.lower() in {"yahoo", "ibkr"}:
         return cleaned.upper()
     return cleaned
-
-
-def _normalize_download_frame(df: pd.DataFrame, symbol: str) -> pd.DataFrame:
-    if df is None or df.empty:
-        return pd.DataFrame()
-    normalized = df.copy()
-    if isinstance(normalized.columns, pd.MultiIndex):
-        try:
-            normalized = normalized.droplevel(-1, axis=1)
-        except Exception:
-            try:
-                normalized = normalized.xs(symbol, axis=1, level=-1)
-            except Exception:
-                return pd.DataFrame()
-    return normalized
 
 
 def _coerce_ohlcv_frame(df: pd.DataFrame, *, preserve_timezone: bool = False) -> pd.DataFrame:
@@ -395,30 +380,12 @@ def _fetch_daily(symbol: str, start: datetime, end: datetime, full_history: bool
     start_naive = _as_naive_utc(start)
     end_naive = _as_naive_utc(end)
 
-    attempts = [
-        (
-            lambda: yf.Ticker(symbol).history(period="max", auto_adjust=False)
-            if full_history
-            else yf.Ticker(symbol).history(start=start_naive, end=end_naive, auto_adjust=False)
-        ),
-        lambda: _normalize_download_frame(
-            yf.download(
-                symbol,
-                period="max" if full_history else None,
-                start=None if full_history else start_naive,
-                end=None if full_history else end_naive,
-                progress=False,
-                threads=False,
-                auto_adjust=False,
-            ),
-            symbol,
-        ),
-    ]
-
+    window = {"period": "max"} if full_history else {"start": start_naive, "end": end_naive}
     errors: list[str] = []
-    for attempt in attempts:
+    for _ in range(2):
         try:
-            frame = _coerce_ohlcv_frame(attempt(), preserve_timezone=True)
+            raw = symbol_history(symbol, auto_adjust=False, **window)
+            frame = _coerce_ohlcv_frame(raw, preserve_timezone=True)
             if not frame.empty:
                 # Yahoo daily indices are exchange-midnight timestamps. Persist
                 # canonical session dates rather than UTC-shifted wall times.
@@ -439,17 +406,8 @@ def _fetch_2h(symbol: str, start: datetime, end: datetime) -> pd.DataFrame:
     # Yahoo does not provide a native 2h interval; fetch 60m and resample.
     start_naive = _as_naive_utc(start)
     end_naive = _as_naive_utc(end)
-    raw = _normalize_download_frame(
-        yf.download(
-            symbol,
-            start=start_naive,
-            end=end_naive,
-            interval="60m",
-            progress=False,
-            threads=False,
-            auto_adjust=False,
-        ),
-        symbol,
+    raw = symbol_history(
+        symbol, start=start_naive, end=end_naive, interval="60m", auto_adjust=False,
     )
     frame = _coerce_ohlcv_frame(raw, preserve_timezone=True)
     if frame.empty:

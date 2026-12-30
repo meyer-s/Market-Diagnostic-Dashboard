@@ -9,7 +9,7 @@ from app.core.db import SessionLocal
 from app.models.alternative_assets import CryptoPrice
 
 try:
-    import yfinance as yf
+    from app.services.ingestion.yahoo_client import symbol_history
     HAS_YFINANCE = True
 except ImportError:
     HAS_YFINANCE = False
@@ -65,8 +65,8 @@ def fetch_crypto_history(days=365):
         if len(btc_data) < days * 0.5 and HAS_YFINANCE:
             print(f"\n  Supplementing with yfinance data...")
             try:
-                btc_yf = yf.download("BTC-USD", start=start_date, progress=False, threads=False)
-                eth_yf = yf.download("ETH-USD", start=start_date, progress=False, threads=False)
+                btc_yf = symbol_history("BTC-USD", start=start_date, auto_adjust=True)
+                eth_yf = symbol_history("ETH-USD", start=start_date, auto_adjust=True)
                 
                 # Merge yfinance data
                 for date, row in btc_yf.iterrows():

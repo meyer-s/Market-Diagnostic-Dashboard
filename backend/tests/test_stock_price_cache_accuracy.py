@@ -655,7 +655,7 @@ def test_daily_fetch_preserves_positive_offset_exchange_session_date(monkeypatch
             assert kwargs["auto_adjust"] is False
             return frame
 
-    monkeypatch.setattr(cache.yf, "Ticker", lambda _symbol: StubTicker())
+    monkeypatch.setattr("yfinance.Ticker", lambda _symbol: StubTicker())
 
     result = cache._fetch_daily(
         "TEST",

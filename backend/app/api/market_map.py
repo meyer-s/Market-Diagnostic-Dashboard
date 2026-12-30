@@ -10,6 +10,8 @@ from datetime import datetime, timedelta
 import yfinance as yf
 import pandas as pd
 
+from app.services.ingestion.yahoo_client import download_batch
+
 router = APIRouter()
 
 # Cache
@@ -97,7 +99,7 @@ def fetch_all_stocks(days: int = 5) -> Dict[str, List[Dict[str, Any]]]:
     
     try:
         # Single batch download - most reliable method
-        data = yf.download(
+        data = download_batch(
             tickers=all_tickers,
             start=start_date,
             end=end_date,
@@ -113,10 +115,7 @@ def fetch_all_stocks(days: int = 5) -> Dict[str, List[Dict[str, Any]]]:
         stock_data = {}
         for ticker in all_tickers:
             try:
-                if len(all_tickers) == 1:
-                    ticker_data = data
-                else:
-                    ticker_data = data[ticker]
+                ticker_data = data[ticker]
                 
                 if ticker_data.empty or len(ticker_data) < 2:
                     continue
