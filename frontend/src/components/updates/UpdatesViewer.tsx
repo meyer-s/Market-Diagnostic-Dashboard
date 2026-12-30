@@ -340,10 +340,15 @@ export default function UpdatesViewer({
         <header className={compact ? "border-b border-stealth-700 p-4" : "border-b border-stealth-700 px-5 py-5 md:px-6"}>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <span
-              className={`rounded-full px-2.5 py-1 text-xs font-semibold ${edition ? "border border-pulse-500/40 text-pulse-300" : UPDATE_STATUS_STYLES[post.status].pill}`}
+              className={`rounded-full px-2.5 py-1 text-xs font-semibold ${edition ? "border border-pulse-500/40 text-pulse-300" : post.model_date && !post.model_state ? "text-stealth-300" : UPDATE_STATUS_STYLES[post.model_state ?? post.status].pill}`}
             >
-              {edition ? reviewLabel[edition.cadence] : post.status}
+              {edition ? reviewLabel[edition.cadence] : post.model_date ? `Model ${post.model_state ?? "unavailable"}` : post.status}
             </span>
+            {post.model_date && (
+              <span className="text-xs text-stealth-300" title="Model state reconstructed from dated observations using current weights. The original recap is preserved.">
+                {post.model_date} · {post.editorial_source} {post.editorial_state}
+              </span>
+            )}
             <span className="text-xs text-stealth-400">{edition?.label ?? formatUpdateDate(post.created_at)}</span>
             {post.pinned && <span className="ml-auto text-xs font-semibold text-stealth-300">PINNED</span>}
           </div>

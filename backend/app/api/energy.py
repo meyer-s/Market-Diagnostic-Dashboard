@@ -1,3 +1,4 @@
+from app.services.system_overview_inputs import page_view
 from fastapi import APIRouter, HTTPException, Query
 
 from app.services.energy_index import calculate_energy_index, fetch_generation_mix
@@ -10,11 +11,12 @@ def get_energy_overview(
     days: int = Query(365, ge=90, le=1095),
     include_stability_history: bool = False,
 ):
-    data = calculate_energy_index(days=days)
+    data = page_view("ENERGY_STABILITY", days, calculate_energy_index)
     if data["stability_score"] is None:
         raise HTTPException(status_code=503, detail="No usable energy prices. " + " ".join(data["warnings"]))
     overview = {
         "as_of": data["as_of"],
+        "snapshot_source": data["snapshot_source"],
         "regime_label": data["regime_label"],
         "composite_score": data["composite_score"],
         "stability_score": data["stability_score"],
@@ -31,7 +33,7 @@ def get_energy_overview(
 
 @router.get("/history")
 def get_energy_history(days: int = Query(365, ge=90, le=1095)):
-    data = calculate_energy_index(days=days)
+    data = page_view("ENERGY_STABILITY", days, calculate_energy_index)
     return {
         "as_of": data["as_of"],
         "composite_history": data["composite_history"],
@@ -45,7 +47,7 @@ def get_energy_history(days: int = Query(365, ge=90, le=1095)):
 
 @router.get("/prices")
 def get_energy_prices(days: int = Query(365, ge=90, le=1095)):
-    data = calculate_energy_index(days=days)
+    data = page_view("ENERGY_STABILITY", days, calculate_energy_index)
     return {
         "as_of": data["as_of"],
         "fred_prices": data["fred_prices"],

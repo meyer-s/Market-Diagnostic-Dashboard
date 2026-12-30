@@ -1,6 +1,14 @@
 from __future__ import annotations
 
+import json
 import logging
+from copy import deepcopy
+from datetime import datetime, timezone
+from math import isfinite
+
+from app.models.endpoint_response_snapshot import EndpointResponseSnapshot
+from app.services.endpoint_response_cache import load_response_snapshot, MAX_SNAPSHOT_BYTES
+from app.services.freshness import assess_freshness
 from typing import Any, Dict, List, Optional
 
 from app.services.agriculture_index import calculate_composite_index
@@ -228,3 +236,108 @@ def get_page_input_detail(code: str, days: int = 365) -> Optional[Dict[str, Any]
             "state": latest["state"],
         }
     return payload
+
+def _snapshot_key(code):
+    return f"model-page:v1:{code}"
+
+
+def _rebase(rows):
+    bases = {}
+    for row in rows:
+        for key, value in row.items():
+            if key != "date" and isinstance(value, (int, float)) and value:
+                row[key] = round(100 * value / bases.setdefault(key, value), 2)
+
+
+def page_view(code, days, builder):
+    """Read the ETL publication. An extended range can only add older chart rows."""
+    saved = load_response_snapshot(_snapshot_key(code))
+    if saved is None:
+        # Cold start before the first successful scheduled publication.
+        data = deepcopy(builder(days=max(365, days)))
+        data["snapshot_source"] = "preview"
+    else:
+        data = deepcopy(saved.payload)
+        data["snapshot_source"] = "scheduled"
+        if assess_freshness(code, saved.cached_at)["stale"]:
+            data.setdefault("warnings", []).append("Scheduled snapshot overdue. Check the observation time.")
+            data["data_quality"] = {**(data.get("data_quality") or {}), "stale": True}
+    older = builder(days=days) if saved and days > 365 else {}
+    for group, keys in (
+        (None, ("component_history", "composite_history", "stability_history", "radar_history",
+                "factor_history", "alt_comparison", "biofuel_comparison")),
+        ("composite", ("history",)),
+        ("transmission", tuple(data.get("transmission", {}))),
+        ("fred_prices", tuple(data.get("fred_prices", {}))),
+    ):
+        target = data.get(group, {}) if group else data
+        extra = older.get(group, {}) if group else older
+        for key in keys:
+            rows = target.get(key)
+            if not isinstance(rows, list) or not rows:
+                continue
+            prefix = [r for r in extra.get(key, []) if r.get("date", "") < rows[0].get("date", "")]
+            indexed = key in ("alt_comparison", "biofuel_comparison", "indexed_xhb", "indexed_vnq", "history")
+            if prefix and indexed:
+                # Preserve a continuous base at the common boundary.
+                overlap = next((r for r in extra[key] if r.get("date") == rows[0].get("date")), {})
+                for row in rows:
+                    for col, base in overlap.items():
+                        if col != "date" and base and row.get(col) is not None:
+                            row[col] = row[col] * base / 100
+            target[key] = (deepcopy(prefix) + rows)[-days:]
+            if indexed:
+                _rebase(target[key])
+    return data
+
+
+def publish_page_input(db, code, backfill_days):
+    """Stage exactly one observation and its detail in the indicator transaction."""
+    builder = {"ENERGY_STABILITY": calculate_energy_index,
+               "AGRICULTURE_STABILITY": calculate_composite_index,
+               "REAL_ESTATE_STABILITY": calculate_real_estate_index}[code]
+    data = deepcopy(builder(days=365))
+    score = data.get("stability_score")
+    quality = data.get("data_quality") or {}
+    coverage = data.get("availability") or {}
+    if (score is None or not isfinite(score) or not 0 <= score <= 100 or not data.get("as_of")
+            or quality.get("stale") or quality.get("status") == "unavailable"
+            or coverage.get("available_symbol_count", coverage.get("available_count", 0)) < 1):
+        raise ValueError(f"No usable snapshot for {code}")
+    stamp = datetime.fromisoformat(data["as_of"].replace("Z", "+00:00"))
+    if stamp.tzinfo:
+        stamp = stamp.astimezone(timezone.utc).replace(tzinfo=None)
+    stamp = stamp.replace(microsecond=0)
+    key = _snapshot_key(code)
+    previous = db.get(EndpointResponseSnapshot, key, with_for_update=True)
+    if (previous and previous.cached_at > stamp) or assess_freshness(code, stamp)["stale"]:
+        raise ValueError(f"Invalid or regressing snapshot for {code}")
+    data["as_of"] = stamp.isoformat() + "Z"
+    if len(json.dumps(data, allow_nan=False).encode()) > MAX_SNAPSHOT_BYTES:
+        raise ValueError(f"Snapshot too large for {code}")
+    db.merge(EndpointResponseSnapshot(cache_key=key, cached_at=stamp, payload=data))
+    latest = _build_status(_PAGE_INPUTS_BY_CODE[code], score, data["as_of"])
+    history = []
+    if backfill_days:
+        source = builder(days=backfill_days) if backfill_days > 365 else data
+        agriculture = code == "AGRICULTURE_STABILITY"
+        rows = source.get("component_history" if agriculture else "stability_history", [])
+        for row in rows:
+            point = _history_point(row["date"], row.get("stability_score" if agriculture else "value"))
+            if point:
+                history.append(point)
+    return history, latest
+
+
+def incomplete_page_inputs(db, observed):
+    """Flag flips that rely on unavailable or rejected underlying prices."""
+    uncertain = []
+    for code in get_page_input_codes():
+        row = db.get(EndpointResponseSnapshot, _snapshot_key(code))
+        if not row or row.cached_at != observed.get(code):
+            uncertain.append(code)
+            continue
+        availability = row.payload.get("availability") or {}
+        if availability.get("missing_symbols") or availability.get("missing_macro_series"):
+            uncertain.append(code)
+    return sorted(uncertain)

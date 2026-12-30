@@ -8,6 +8,7 @@ import StateSparkline from "./StateSparkline";
 interface Props {
   indicator: IndicatorStatus;
   compact?: boolean;
+  impact?: string | null;
 }
 
 // Metadata about data update frequencies and expected publishing delays
@@ -44,7 +45,7 @@ function resolveIndicatorRoute(code: string) {
   return `/indicators/${code}`;
 }
 
-export default function IndicatorCard({ indicator, compact = false }: Props) {
+export default function IndicatorCard({ indicator, impact, compact = false }: Props) {
   const [history, setHistory] = useState<IndicatorHistoryPoint[]>([]);
 
   useEffect(() => {
@@ -145,6 +146,7 @@ export default function IndicatorCard({ indicator, compact = false }: Props) {
           </span>
         </div>
         
+        {impact && <p className="mt-1 text-xs text-stealth-300">{impact}</p>}
         {/* Timestamp with tooltip */}
         <div className="indicator-sensor-meta mt-auto flex items-center justify-between pt-2.5 text-xs">
           <div title={check?.detail} className="indicator-sensor-freshness flex items-center gap-1.5">

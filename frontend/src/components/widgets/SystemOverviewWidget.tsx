@@ -13,7 +13,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import { apiFetch, getErrorMessage } from "../../utils/apiUtils";
-import { weeklyChange, inputLabel } from "../../utils/systemHistory";
+import { weeklyChange, inputLabel, type Overview, type ModelDay } from "../../utils/systemHistory";
 import { formatTime } from "../../utils/styleUtils";
 import { CHART_MARGIN } from "../../utils/chartUtils";
 import { STABILITY_THRESHOLDS } from "../../utils/stabilityConstants";
@@ -26,7 +26,7 @@ import {
   type InsightSignal,
 } from "../../utils/insightUtils";
 
-interface SystemHistoryPoint {
+interface SystemHistoryPoint extends ModelDay {
   [key: string]: unknown;
   timestamp: string;
   composite_score: number | null;
@@ -42,10 +42,11 @@ interface SystemHistoryPoint {
 
 interface Props {
   trendPeriod?: 90 | 180 | 365;
+  onOverview?: (report: Overview) => void;
   onInsight?: (insight: InsightSignal) => void;
 }
 
-const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
+const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props) => {
   const [data, setData] = useState<SystemStatus | null>(null);
   const [history, setHistory] = useState<SystemHistoryPoint[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,6 +61,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
         ]);
 
         setData(statusData);
+        onOverview?.({ current: statusData, history: historyData ?? [] });
         
         // Use real historical data from backend
         if (Array.isArray(historyData) && historyData.length > 0) {
@@ -85,7 +87,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onInsight }: Props) => {
     const interval = setInterval(fetchData, 60000); // Refresh every minute
 
     return () => clearInterval(interval);
-  }, [trendPeriod]);
+  }, [trendPeriod, onOverview]);
 
   const scoreSeries = history
     .map((point) => point.composite_score)

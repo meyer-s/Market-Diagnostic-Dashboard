@@ -290,7 +290,13 @@ def publish_market_diagnostic_for_date(
     slug = _slug_for_date(publish_dt)
     base_url, publish_key = _publish_config()
 
-    snapshot = _latest_system_snapshot()
+    from app.services.recap_states import dated_readings
+    reading = dated_readings([publish_dt.date()]).get(publish_dt.date().isoformat())
+    if not reading:
+        raise ValueError("No dated model state available for fallback publication")
+    snapshot = dict(status=reading["state"], score=reading["composite_score"],
+                    red_count=reading["red_count"], yellow_count=reading["yellow_count"],
+                    timestamp=datetime.fromisoformat(reading["timestamp"]))
     title = _title_for_snapshot(publish_dt, snapshot)
     summary = _summary_for_snapshot(snapshot)
     status = snapshot["status"]

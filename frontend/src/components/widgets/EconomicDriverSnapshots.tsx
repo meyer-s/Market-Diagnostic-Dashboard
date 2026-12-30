@@ -1,3 +1,5 @@
+import { contribution } from "../../utils/systemHistory";
+import type { SystemStatus } from "../../types";
 import { Link } from "react-router-dom";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
@@ -165,16 +167,18 @@ function StabilityTrend({ snapshot }: { snapshot: SnapshotView }) {
   );
 }
 
-function SnapshotCell({ snapshot }: { snapshot: SnapshotView }) {
+function SnapshotCell({ snapshot, model }: { snapshot: SnapshotView; model?: SystemStatus }) {
+  const code = snapshot.key.replace("-", "_").toUpperCase() + "_STABILITY";
+  const impact = contribution(model, code);
   const score = clampScore(snapshot.stabilityScore);
   const state = getStateFromScore(score);
   const presentation = STATE_PRESENTATION[state];
-  const qualityLabel = snapshot.stale
+  const qualityLabel = snapshot.stale || model?.stale_codes?.includes(code)
     ? "Stale snapshot"
     : snapshot.complete
       ? `Complete · ${snapshot.coverage}`
       : `Partial · ${snapshot.coverage}`;
-  const qualityTone = snapshot.stale || !snapshot.complete ? "text-amber-300" : "text-stealth-400";
+  const qualityTone = snapshot.stale || model?.stale_codes?.includes(code) || !snapshot.complete ? "text-amber-300" : "text-stealth-400";
 
   return (
     <article className="group relative flex min-h-64 min-w-0 flex-col px-4 py-4 transition-colors hover:bg-stealth-800/45 sm:px-5">
@@ -189,11 +193,12 @@ function SnapshotCell({ snapshot }: { snapshot: SnapshotView }) {
       </div>
 
       <div className="mt-4 flex items-end justify-between gap-3">
-        <span className="text-xs font-medium text-stealth-400">{snapshot.key === "energy" ? "Latest quote stability" : "Latest stability"}</span>
+        <span className="text-xs font-medium text-stealth-400">{snapshot.key === "energy" ? "Energy stability" : "Stability"}</span>
         <span className={`text-xl font-semibold tabular-nums ${presentation.tone}`}>
           {score.toFixed(1)} <span className="text-xs font-medium text-stealth-400">/ 100</span>
         </span>
       </div>
+      {impact && <p className="mt-1 text-xs text-stealth-300">{impact}</p>}
       <StabilityTrend snapshot={snapshot} />
 
       <dl className="mt-4 grid grid-cols-2 divide-x divide-stealth-700 border-y border-stealth-700">
@@ -264,7 +269,7 @@ function SnapshotUnavailable({ label, route }: { label: string; route: string })
   );
 }
 
-export default function EconomicDriverSnapshots() {
+export default function EconomicDriverSnapshots({ model }: { model?: SystemStatus } = {}) {
   const realEstateApi = useApi<RealEstateOverview>("/real-estate/overview?days=365&prefer_cached=true&include_stability_history=true", { timeoutMs: 20_000 });
   const agricultureApi = useApi<AgricultureOverview>("/agriculture/overview?days=90", { timeoutMs: 50_000 });
   const energyApi = useApi<EnergyOverview>("/energy/overview?days=90&include_stability_history=true", { timeoutMs: 50_000 });
@@ -382,7 +387,7 @@ export default function EconomicDriverSnapshots() {
           ) : snapshot.error || !snapshot.view ? (
             <SnapshotUnavailable key={snapshot.label} label={snapshot.label} route={snapshot.route} />
           ) : (
-            <SnapshotCell key={snapshot.view.key} snapshot={snapshot.view} />
+            <SnapshotCell key={snapshot.view.key} snapshot={snapshot.view} model={model} />
           )
         )}
       </div>

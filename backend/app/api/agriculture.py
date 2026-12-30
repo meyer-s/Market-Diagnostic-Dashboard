@@ -1,3 +1,4 @@
+from app.services.system_overview_inputs import page_view
 from fastapi import APIRouter, HTTPException, Query, Response
 
 from app.services.agriculture_index import build_agriculture_long_view, calculate_composite_index
@@ -39,9 +40,10 @@ def get_agriculture_context(symbol: str = Query("ZC")):
 
 @router.get("/overview")
 def get_agriculture_overview(days: int = Query(365, ge=90, le=1095)):
-    data = calculate_composite_index(days=days)
+    data = page_view("AGRICULTURE_STABILITY", days, calculate_composite_index)
     return {
         "as_of": data["as_of"],
+        "snapshot_source": data["snapshot_source"],
         "regime_label": data["regime_label"],
         "stability_score": data["stability_score"],
         "stability_components": data["stability_components"],
@@ -61,7 +63,7 @@ def get_agriculture_overview(days: int = Query(365, ge=90, le=1095)):
 
 @router.get("/history")
 def get_agriculture_history(days: int = Query(365, ge=90, le=1095)):
-    data = calculate_composite_index(days=days)
+    data = page_view("AGRICULTURE_STABILITY", days, calculate_composite_index)
     return {
         "as_of": data["as_of"],
         "history": data["composite"].get("history", []),
@@ -72,7 +74,7 @@ def get_agriculture_history(days: int = Query(365, ge=90, le=1095)):
 
 @router.get("/sectors")
 def get_agriculture_sectors(days: int = Query(365, ge=90, le=1095)):
-    data = calculate_composite_index(days=days)
+    data = page_view("AGRICULTURE_STABILITY", days, calculate_composite_index)
     return {
         "as_of": data["as_of"],
         "groups": data["groups"],
@@ -83,7 +85,7 @@ def get_agriculture_sectors(days: int = Query(365, ge=90, le=1095)):
 
 @router.get("/correlations")
 def get_agriculture_correlations(days: int = Query(365, ge=90, le=1095)):
-    data = calculate_composite_index(days=days)
+    data = page_view("AGRICULTURE_STABILITY", days, calculate_composite_index)
     return {
         "as_of": data["as_of"],
         "correlations": data["correlations"],
@@ -100,7 +102,7 @@ def get_agriculture_long_view():
 
 @router.get("/macro")
 def get_agriculture_macro(days: int = Query(365, ge=90, le=1095)):
-    data = calculate_composite_index(days=days)
+    data = page_view("AGRICULTURE_STABILITY", days, calculate_composite_index)
     return {
         "as_of": data["as_of"],
         "macro_pressure": data["macro_pressure"],

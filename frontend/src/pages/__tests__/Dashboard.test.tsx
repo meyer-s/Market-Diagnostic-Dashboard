@@ -91,7 +91,9 @@ describe("Dashboard", () => {
     expect(screen.getByText("System Overview Widget")).toBeTruthy();
     const drivers = screen.getByRole("region", { name: "What is moving the read" });
     const liveSection = screen.getByRole("region", { name: "Live news" });
-    expect(drivers.nextElementSibling).toBe(liveSection);
+    const cards = screen.getByRole("region", { name: "Indicators" });
+    expect(drivers.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cards.nextElementSibling).toBe(liveSection);
     const live = within(liveSection);
     expect(liveFetch).not.toHaveBeenCalled();
     expect(live.getByRole("link", { name: "Open News tab" }).getAttribute("href")).toBe("/news");

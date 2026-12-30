@@ -1,3 +1,4 @@
+from app.services.system_overview_inputs import page_view
 from fastapi import APIRouter, Query
 
 from app.services.real_estate_index import (
@@ -17,11 +18,14 @@ def get_real_estate_overview(
     prefer_cached: bool = Query(False),
     include_stability_history: bool = False,
 ):
-    data = get_cached_real_estate_index(days=days) if prefer_cached else None
-    if data is None:
-        data = calculate_real_estate_index(days=days)
+    def cold_start(days):
+        cached = get_cached_real_estate_index(days=days) if prefer_cached is True else None
+        return cached if cached is not None else calculate_real_estate_index(days=days)
+
+    data = page_view("REAL_ESTATE_STABILITY", days, cold_start)
     overview = {
         "as_of": data["as_of"],
+        "snapshot_source": data["snapshot_source"],
         "regime_label": data["regime_label"],
         "composite_score": data["composite_score"],
         "stability_score": data["stability_score"],
@@ -41,7 +45,7 @@ def get_real_estate_overview(
 
 @router.get("/history")
 def get_real_estate_history(days: int = Query(365, ge=90, le=1095)):
-    data = calculate_real_estate_index(days=days)
+    data = page_view("REAL_ESTATE_STABILITY", days, calculate_real_estate_index)
     return {
         "as_of": data["as_of"],
         "composite_history": data["composite_history"],
@@ -53,7 +57,7 @@ def get_real_estate_history(days: int = Query(365, ge=90, le=1095)):
 
 @router.get("/transmission")
 def get_real_estate_transmission(days: int = Query(365, ge=90, le=1095)):
-    data = calculate_real_estate_index(days=days)
+    data = page_view("REAL_ESTATE_STABILITY", days, calculate_real_estate_index)
     return {
         "as_of": data["as_of"],
         "data_quality": data.get("data_quality"),

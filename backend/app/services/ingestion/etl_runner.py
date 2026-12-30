@@ -32,7 +32,7 @@ from app.services.ingestion.breadth_utils import (
 )
 from app.services.ingestion.sentiment_sources import fetch_sentiment_component_series
 from app.services.sector_divergence import compute_alignment_score, split_defensive_cyclical_scores
-from app.services.system_overview_inputs import get_page_input_history, get_page_input_statuses, is_page_input
+from app.services.system_overview_inputs import is_page_input, publish_page_input
 from app.services.bond_market_stability import build_bond_market_stability_history
 from app.services.indicator_specs import iter_indicator_specs
 from app.utils.system_scoring import compute_weighted_composite
@@ -1101,13 +1101,8 @@ class ETLRunner:
             if ind is None:
                 raise ValueError(f"Indicator {code} not found in DB")
 
-            history_days = max(backfill_days, 365)
-            history = get_page_input_history(code, days=history_days)
-            latest_status = next(
-                (item for item in get_page_input_statuses(days=history_days) if item["code"] == code),
-                None,
-            )
-            latest_point = latest_status or (history[-1] if history else None)
+            history, latest_status = publish_page_input(db, code, backfill_days)
+            latest_point = latest_status
 
             if latest_point is None or latest_point.get("timestamp") is None:
                 raise ValueError(f"No valid page-input data points returned for {code}")

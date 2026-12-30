@@ -1,3 +1,5 @@
+import WeeklyDrivers from "../components/widgets/WeeklyDrivers";
+import { contribution, type Overview } from "../utils/systemHistory";
 import { useState, useEffect, useMemo } from "react";
 import { IndicatorStatus } from "../types";
 import IndicatorCard from "../components/widgets/IndicatorCard";
@@ -14,12 +16,14 @@ import LiveNewsSection from "../components/news/LiveNewsSection";
 import { apiFetch, getErrorMessage } from "../utils/apiUtils";
 
 export default function Dashboard() {
+  const [report, setReport] = useState<Overview>();
   const [indicators, setIndicators] = useState<IndicatorStatus[] | null>(null);
   const [indicatorsLoading, setIndicatorsLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const [trendPeriod, setTrendPeriod] = useState<90 | 180 | 365>(90);
 
+  const observationKey = JSON.stringify(report?.current.observations ?? {});
   useEffect(() => {
     let mounted = true;
     setIndicatorsLoading(true);
@@ -43,7 +47,7 @@ export default function Dashboard() {
     return () => {
       mounted = false;
     };
-  }, [retryNonce]);
+  }, [retryNonce, observationKey]);
 
   const activeIndicators = useMemo(
     () => indicators?.filter((indicator) => indicator.code !== "AAS" && indicator.code !== "AAP") ?? [],
@@ -76,6 +80,7 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {report && <WeeklyDrivers report={report} />}
       {dashboardError && (
         <div className="surface-card border-red-800/70 p-4 sm:p-5" role="alert">
           <p className="text-sm font-semibold text-red-200">Some dashboard evidence is unavailable.</p>
@@ -96,7 +101,7 @@ export default function Dashboard() {
         </div>
         <div className="dashboard-driver-grid grid grid-cols-1 gap-3 md:gap-6 lg:grid-cols-2">
           <div className="dashboard-driver-shell dashboard-driver-system">
-            <SystemOverviewWidget trendPeriod={trendPeriod} />
+            <SystemOverviewWidget trendPeriod={trendPeriod} onOverview={setReport} />
           </div>
           <div className="dashboard-driver-shell dashboard-driver-dow">
             <DowTheoryWidget trendPeriod={trendPeriod} />
@@ -105,18 +110,16 @@ export default function Dashboard() {
             <SectorDivergenceWidget trendPeriod={trendPeriod} />
           </div>
           <div className="dashboard-driver-shell dashboard-driver-aas">
-            <AASWidget
+            <AASWidget impact={contribution(report?.current, "AAS")}
               timeframe={trendPeriod === 90 ? '90d' : trendPeriod === 180 ? '180d' : '365d'}
             />
           </div>
         </div>
         <div className="mt-6 md:mt-8">
-          <EconomicDriverSnapshots />
+          <EconomicDriverSnapshots key={JSON.stringify(["ENERGY_STABILITY", "AGRICULTURE_STABILITY", "REAL_ESTATE_STABILITY"].map(code => report?.current.observations?.[code]))} model={report?.current} />
         </div>
       </section>
 
-      <LiveNewsSection compact />
-      <DashboardRecaps />
 
       <section id="rates-pulse" aria-labelledby="rates-pulse-title" className="scroll-mt-32">
         <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -144,10 +147,12 @@ export default function Dashboard() {
       )}
       <div className="dashboard-indicator-array grid grid-cols-1 gap-3 md:gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
         {visibleIndicators.map((i) => (
-          <IndicatorCard key={i.code} indicator={i} compact />
+          <IndicatorCard key={i.code} indicator={i} impact={contribution(report?.current, i.code)} compact />
         ))}
       </div>
       </section>
+      <LiveNewsSection compact />
+      <DashboardRecaps />
     </div>
   );
 }

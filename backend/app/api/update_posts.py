@@ -15,6 +15,7 @@ from app.schemas.update_post import (
     UpdatePostListItem,
     UpdatePostPatch,
 )
+from app.services.recap_states import label_recaps
 from app.services.update_posts import (
     create_update_post_if_absent,
 )
@@ -58,7 +59,8 @@ def list_updates(
             )
 
         posts = query.order_by(desc(UpdatePost.pinned), desc(UpdatePost.created_at)).offset(offset).limit(limit).all()
-        return posts
+        results = [UpdatePostListItem.model_validate(post) for post in posts]
+    return label_recaps(results)
 
 
 @router.get("/updates/{post_id}", response_model=UpdatePostDetail)
@@ -68,7 +70,8 @@ def get_update(post_id: str):
         post = db.query(UpdatePost).filter(UpdatePost.id == post_id).first()
         if not post:
             raise HTTPException(status_code=404, detail="Update post not found.")
-        return post
+        result = UpdatePostDetail.model_validate(post)
+    return label_recaps([result])[0]
 
 
 @router.get("/updates/by-slug/{slug}", response_model=UpdatePostDetail)
@@ -82,7 +85,8 @@ def get_update_by_slug(slug: str):
         )
         if not post:
             raise HTTPException(status_code=404, detail="Update post not found.")
-        return post
+        result = UpdatePostDetail.model_validate(post)
+    return label_recaps([result])[0]
 
 
 @router.post("/updates", response_model=UpdatePostDetail)

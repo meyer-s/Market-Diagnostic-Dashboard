@@ -144,12 +144,17 @@ export default function UpdatesList({
                 }`}
               >
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <div
-                      className={`rounded-full px-2 py-1 text-xs font-semibold ${edition ? "border border-pulse-500/40 text-pulse-300" : UPDATE_STATUS_STYLES[post.status].pill}`}
+                      className={`rounded-full px-2 py-1 text-xs font-semibold ${edition ? "border border-pulse-500/40 text-pulse-300" : post.model_date && !post.model_state ? "text-stealth-300" : UPDATE_STATUS_STYLES[post.model_state ?? post.status].pill}`}
                     >
-                      {edition ? reviewLabel[edition.cadence] : post.status}
+                      {edition ? reviewLabel[edition.cadence] : post.model_date ? `Model ${post.model_state ?? "unavailable"}` : post.status}
                     </div>
+                    {post.model_date && (
+                      <span className="text-xs text-stealth-300" title="Model state reconstructed from dated observations using current weights. The original recap is preserved.">
+                        {post.model_date} · {post.editorial_source} {post.editorial_state}
+                      </span>
+                    )}
                     {isSpecialEventPost && (
                       <div className="rounded-full border border-cyan-300/60 bg-cyan-500/20 px-2 py-1 text-xs font-semibold text-cyan-100">
                         EVENT

@@ -30,6 +30,10 @@ export interface SystemStatus {
   missing_codes?: string[];
   stale_codes?: string[];
   freshness?: Record<string, InputFreshness>;
+  contributions?: Record<string, number>;
+  input_states?: Record<string, string>;
+  partial_codes?: string[];
+  observations?: Record<string, string>;
   weights_used?: Record<string, number>;
   expected_codes?: string[];
   included_codes?: string[];

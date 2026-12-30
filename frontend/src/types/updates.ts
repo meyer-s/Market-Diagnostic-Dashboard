@@ -7,6 +7,10 @@ export interface UpdatePostListItem {
   slug: string;
   summary: string;
   status: UpdateStatus;
+  model_date?: string | null;
+  model_state?: UpdateStatus | null;
+  editorial_state?: UpdateStatus | null;
+  editorial_source?: string | null;
   tags: string[];
   pinned: boolean;
 }

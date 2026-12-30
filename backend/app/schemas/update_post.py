@@ -37,6 +37,10 @@ class UpdatePostListItem(BaseModel):
     slug: str
     summary: str
     status: UpdateStatus
+    model_date: Optional[str] = None
+    model_state: Optional[UpdateStatus] = None
+    editorial_state: Optional[UpdateStatus] = None
+    editorial_source: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
     pinned: bool = False
 

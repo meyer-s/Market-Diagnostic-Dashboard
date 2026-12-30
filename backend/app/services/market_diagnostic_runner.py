@@ -18,6 +18,7 @@ from app.schemas.market_diagnostic_payload import (
     MarketDiagnosticRunResult,
 )
 from app.services.market_diagnostic_publisher import publish_market_diagnostic_for_date
+from app.services.recap_states import dated_readings, publication_labels
 from app.services.market_diagnostic_validation import postprocess_citations, postprocess_missing_section_content, validate_citations_match_sources, validate_slug
 from app.services.update_posts import create_update_post_if_absent
 from app.utils.db_helpers import get_db_session
@@ -320,7 +321,7 @@ def _build_prompts(
             "schema": {
                 "title": "news-driven weekly recap headline",
                 "summary": "plain-English AI summary in a few short sentences for human readers",
-                "status": "GREEN",
+                "status": "GREEN|YELLOW|RED",
                 "tags": ["market-diagnostic", "macro", "example-topic"],
                 "slug": f"market-diagnostic-{run_date_utc}",
                 "content_markdown": (
@@ -696,6 +697,15 @@ def run_market_diagnostic(
         recent_titles=recent_titles,
     )
 
+    reading = dated_readings([run_date]).get(run_date_utc)
+    prompt = json.loads(user_prompt)
+    prompt["dated_model_state"] = reading["state"] if reading else None
+    prompt["status_guidance"] = (
+        "Give your independent editorial assessment in status. "
+        "If discussing the quantitative model, use only dated_model_state and identify any disagreement."
+    )
+    user_prompt = json.dumps(prompt, ensure_ascii=False)
+
     try:
         # Bounded retry: if the model returns JSON that fails strict validation, ask it to repair once.
         previous_output: dict[str, Any] | None = None
@@ -878,13 +888,14 @@ def run_market_diagnostic(
         )
         return MarketDiagnosticRunResult(ok=True, slug=slug, action="skipped", id=None)
 
+    published_state, tagged = publication_labels(reading, payload.status, payload.tags)
     with get_db_session() as db:
         post, created = create_update_post_if_absent(
             db,
             title=payload.title,
             summary=payload.summary,
-            status=payload.status,
-            tags=payload.tags,
+            status=published_state,
+            tags=tagged,
             slug=payload.slug,
             content_markdown=payload.content_markdown,
             chart_urls=payload.chart_urls,
@@ -901,7 +912,7 @@ def run_market_diagnostic(
                 "request_id": request_id,
                 "run_date_utc": run_date_utc,
                 "slug": slug,
-                "status": str(payload.status),
+                "status": published_state,
                 "action": action,
                 "id": post.id,
                 "mode": mode,

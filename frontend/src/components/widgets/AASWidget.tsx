@@ -77,11 +77,12 @@ interface HistoricalData {
 }
 
 interface AASWidgetProps {
+  impact?: string | null;
   timeframe?: '30d' | '90d' | '180d' | '365d';
   onInsight?: (insight: InsightSignal) => void;
 }
 
-export default function AASWidget({ timeframe = '90d', onInsight }: AASWidgetProps) {
+export default function AASWidget({ timeframe = '90d', impact, onInsight }: AASWidgetProps) {
   const { data: aasData, loading } = useApi<AASData>('/aas/current');
   const { data: historyData } = useApi<{ data: AASHistoryPoint[] }>(`/aas/history?days=${parseInt(timeframe)}`);
   const { data: metalsProjectionData, loading: metalsLoading } = useApi<MetalsProjectionResponse>('/precious-metals/projections/latest');
@@ -342,7 +343,8 @@ export default function AASWidget({ timeframe = '90d', onInsight }: AASWidgetPro
   return (
       <div className="primary-card h-full p-4 md:p-6">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-stealth-100">Metals and Crypto Stability</h3>
+          <div><h3 className="text-lg font-semibold text-stealth-100">Metals and Crypto Stability</h3>
+          {impact && <p className="mt-1 text-xs text-stealth-300">{impact}</p>}</div>
           <Link
             to="/metals-indicators"
             className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-semibold text-stealth-300 transition-colors hover:bg-stealth-800 hover:text-stealth-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
