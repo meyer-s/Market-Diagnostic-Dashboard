@@ -114,3 +114,17 @@ def test_empty_agriculture_is_unavailable_on_cold_start(monkeypatch):
     with pytest.raises(HTTPException) as error:
         agriculture.get_agriculture_overview(365)
     assert error.value.status_code == 503
+
+
+def test_group_returns_ignore_price_units_and_missing_delivery_dates():
+    import pandas as pd
+
+    dates = pd.date_range("2026-12-14", periods=4)
+    prices = {"A": pd.Series([1000, 1000, 1100, 1100], index=dates),
+              "B": pd.Series([5, 4.5], index=dates[1:3])}
+    members = {key: {"group": "grains"} for key in prices}
+    for multiplier in (1, 100):
+        prices["B"] = prices["B"] * multiplier
+        returns = ag._group_return_series({"grains": {}}, members, prices)["grains"]
+        # Start and end of B history are flat. In between, +10% and -10% offset.
+        assert list(returns) == pytest.approx([0, 0, 0])

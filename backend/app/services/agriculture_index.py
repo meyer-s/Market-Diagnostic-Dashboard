@@ -351,11 +351,14 @@ def _group_return_series(groups: Dict[str, Dict[str, Any]], symbol_data: Dict[st
         members = [code for code, payload in symbol_data.items() if payload["group"] == group]
         if not members:
             continue
-        frame = pd.DataFrame({code: series_map[code] for code in members if code in series_map})
+        # A dollar bushel, a cent per pound and a dollar tonne cannot be
+        # averaged. As in the long view, equal-weight changes within each group.
+        # A new or absent settlement must not move a group by changing its divisor.
+        frame = pd.DataFrame({code: _series_daily_returns(series_map[code])
+                              for code in members if code in series_map})
         if frame.empty:
             continue
-        group_level = frame.mean(axis=1, skipna=True).dropna()
-        returns = group_level.pct_change().dropna()
+        returns = frame.mean(axis=1, skipna=True).dropna()
         if not returns.empty:
             out[group] = returns
     return out
