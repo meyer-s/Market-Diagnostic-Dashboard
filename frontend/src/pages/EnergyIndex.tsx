@@ -1,3 +1,4 @@
+import { formatDateTime } from "../utils/styleUtils";
 import { priorSpot } from "../utils/energyDates";
 import { useMemo, useState } from "react";
 import {
@@ -1764,7 +1765,7 @@ export default function EnergyIndex() {
             >
               <div className={`h-2 rounded-full ${overview.stability_score >= 70 ? "bg-emerald-500" : overview.stability_score < 40 ? "bg-rose-500" : "bg-amber-500"}`} style={{ width: `${overview.stability_score}%` }} />
             </div>
-            <p className="mt-2 text-xs text-stealth-400">Large moves and high volatility lower stability. Quotes fetched {new Date(overview.as_of).toLocaleString()}</p>
+            <p className="mt-2 text-xs text-stealth-400">Large moves and high volatility lower stability. As of {formatDateTime(overview.as_of)} ET</p>
             </div>
             <p className="max-w-4xl text-sm leading-6 text-stealth-300">{overview.summary}</p>
             <div className="grid gap-2 md:grid-cols-3">

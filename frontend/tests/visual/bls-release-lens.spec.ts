@@ -71,6 +71,11 @@ const views = [
 type BlsView = (typeof views)[number];
 
 async function mockBlsLens(page: Page, delayMs = 0) {
+  // Keep the shell independent of external services during the mocked lens audit.
+  await page.route("**/api/fed-rate-path/availability", route => route.fulfill({ json: { available: false } }));
+  await page.route("**/live-news/alerts", route => route.fulfill({
+    json: { alerts: [], updated_at: "2026-10-22T12:40:00Z" },
+  }));
   await page.route("**/api/bls/weekly-claims", (route) => route.fulfill({
     json: {
       status: "current", source_url: "https://www.dol.gov/ui/data.pdf",

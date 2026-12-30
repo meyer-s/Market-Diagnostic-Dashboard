@@ -947,14 +947,14 @@ function MethodologyPanel() {
         </Section>
         <Section id="derived-indicators" title="Derived Indicators & Formulas">
           <p><strong>Structural Monetary Bid (SMB):</strong> weighted average of matched-country official holdings YoY (weight 0.5), reserve-share YoY change (0.3), and the selected emerging-market holdings YoY change (0.2), clipped to −100…100. Missing components are omitted and weights renormalized.</p>
-          <p><strong>Monetary Hedge Strength (MHS):</strong> 50 + 50 × weighted mean of gold/USD-index z-score (weight 1), inverted real-rate z-score (1), and M2 growth signal (0.5), clipped to 0…100. Missing components are omitted; a high partial estimate is not broad confirmation.</p>
+          <p><strong>Monetary Hedge Strength (MHS):</strong> 50 + 50 × weighted mean of gold/USD-index z-score (weight 1), inverted real-rate z-score (1), and four-economy money growth (0.5), clipped to 0…100. Classification requires all three inputs.</p>
           <p><strong>Holdings / inventory index (PCI):</strong> normally (GLD holdings z-score + 2) / 4 × 100. With GLD unavailable, the fallback is 100 − 100 × current gold OI/registered ratio divided by its historical 90th-percentile reference. Gold backwardation over 500 bp subtracts 15 points; the final value is clipped to 0…100.</p>
           <p>ETF holdings, open interest and warehouse inventories describe different populations. Their levels alone do not establish leverage, delivery failure or a physical shortage.</p>
         </Section>
         <Section id="data-sources" title="Data Sources & Update Frequencies">
           <p><strong>Prices:</strong> Yahoo daily continuous-futures bars for gold, silver, platinum, palladium, copper and aluminum. Ingestion checks every 15 minutes during futures sessions; today's daily bar may be incomplete. The page checks every minute while active and every five minutes in the background.</p>
           <p><strong>Holdings and inventories:</strong> GLD uses the official SPDR archive; COMEX warehouse data uses CME. Other ETF holdings may be estimated from assets divided by price. These sources follow their publication schedules.</p>
-          <p><strong>Macro and central banks:</strong> FRED rates, money aggregates and a broad USD-index proxy; World Gold Council/IMF IFS official gold holdings. Reporting-country coverage and observation periods vary.</p>
+          <p><strong>Macro and central banks:</strong> FRED rates and the broad dollar index follow separate release schedules. Money growth compares US M2 and OECD M3 for EA20, Japan and the UK in the last common month with the same month a year earlier at fixed approximate exchange rates. Central-bank gold holdings come from World Gold Council/IMF IFS. Reporting-country coverage and observation periods vary.</p>
           <p><strong>Supply and demand:</strong> source and reporting period are shown with each observation. Missing cost data stays unavailable. Historical report values are not relabeled as current estimates.</p>
         </Section>
       </div>

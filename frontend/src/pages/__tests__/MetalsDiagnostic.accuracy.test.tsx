@@ -7,11 +7,12 @@ vi.mock("../../hooks/useApi", () => ({ useApi: useApiMock }));
 vi.mock("../../components/widgets/OptionsStructureMap", () => ({ OptionsStructureMap: () => <div>Structure chart</div> }));
 const refresh = vi.fn();
 const refreshContext = vi.fn();
+const refreshQuality = vi.fn();
 let foreground = true;
 beforeEach(() => {
-  vi.useFakeTimers(); foreground = true; refresh.mockClear(); refreshContext.mockClear();
+  vi.useFakeTimers(); foreground = true; refresh.mockClear(); refreshContext.mockClear(); refreshQuality.mockClear();
   vi.spyOn(document, "hasFocus").mockImplementation(() => foreground);
-  useApiMock.mockImplementation((endpoint: string) => ({ data: endpoint.endsWith("/regime") ? fixture.regime : endpoint.endsWith("projections/latest") ? fixture.projections : null, loading: false, error: null, refetch: endpoint.endsWith("projections/context") ? refreshContext : refresh }));
+  useApiMock.mockImplementation((endpoint: string) => ({ data: endpoint.endsWith("/regime") ? fixture.regime : endpoint.endsWith("projections/latest") ? fixture.projections : null, loading: false, error: null, refetch: endpoint.endsWith("projections/context") ? refreshContext : endpoint.endsWith("/options-quality") ? refreshQuality : refresh }));
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("Metals diagnostic data and updates", () => {
@@ -24,6 +25,7 @@ describe("Metals diagnostic data and updates", () => {
     act(() => { vi.advanceTimersByTime(1); });
     expect(refresh).toHaveBeenCalledTimes(10);
     expect(refreshContext).toHaveBeenCalledTimes(1);
+    expect(refreshQuality).toHaveBeenCalledTimes(1);
   });
   it("shows macro dates, ETF positioning and metal-specific sensitivity beside the scores", () => {
     const baseline = useApiMock.getMockImplementation()!;

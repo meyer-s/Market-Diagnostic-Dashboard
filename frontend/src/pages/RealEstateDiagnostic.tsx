@@ -1,3 +1,4 @@
+import { formatDateTime } from "../utils/styleUtils";
 import { useMemo, useState } from "react";
 import {
   Bar,
@@ -1765,10 +1766,10 @@ export default function RealEstateDiagnostic() {
             <div>
               <p className="text-xs uppercase tracking-[0.16em] text-stealth-500">Real Estate Stability</p>
               <p className={`mt-2 text-4xl font-semibold ${stabilityTone(headlineStability)}`}>
-                {headlineStability.toFixed(0)}
+                {headlineStability.toFixed(1)}
               </p>
               <div
-                aria-label={`Real estate stability ${headlineStability.toFixed(0)} out of 100`}
+                aria-label={`Real estate stability ${headlineStability.toFixed(1)} out of 100`}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={headlineStability}
@@ -1781,7 +1782,7 @@ export default function RealEstateDiagnostic() {
                 />
               </div>
               <p className="mt-2 text-xs text-stealth-400">
-                As of {new Date(overview.as_of).toLocaleString()}
+                As of {formatDateTime(overview.as_of)} ET
               </p>
             </div>
             <p className="max-w-4xl text-sm leading-6 text-stealth-300">{conciseRead}</p>

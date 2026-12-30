@@ -350,6 +350,9 @@ export default function UpdatesViewer({
               </span>
             )}
             <span className="text-xs text-stealth-400">{edition?.label ?? formatUpdateDate(post.created_at)}</span>
+            {post.model_date && <span className="basis-full text-xs text-stealth-400">
+              Model readings use dated observations and current weights. The editorial label is preserved as published.
+            </span>}
             {post.pinned && <span className="ml-auto text-xs font-semibold text-stealth-300">PINNED</span>}
           </div>
           <Heading className={`${compact ? "text-base" : "text-2xl"} font-semibold text-stealth-100`}>{post.title}</Heading>
