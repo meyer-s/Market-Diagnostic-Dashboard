@@ -1,3 +1,4 @@
+import { chartDates, marketWindow } from "../utils/marketWindow";
 import { formatDateTime } from "../utils/styleUtils";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -264,12 +265,8 @@ export default function AgricultureIndex() {
   const [timeframe, setTimeframe] = useState<Timeframe>("90d");
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
 
-  const componentHistory = useMemo(() => {
-    const rows = overview?.component_history ?? [];
-    const days = daysForTimeframe(timeframe);
-    if (rows.length <= days) return rows;
-    return rows.slice(-days);
-  }, [overview, timeframe]);
+  // Keep the same warmup for the trailing averages and MACD at every range.
+  const componentHistory = useMemo(() => overview?.component_history ?? [], [overview]);
 
   const smoothedComponentHistory = useMemo(
     () =>
@@ -331,9 +328,11 @@ export default function AgricultureIndex() {
     }));
   }, [longViewData]);
 
-  const activeMacdData = timeframe === "30y" ? longViewMacdHistory : macdHistory;
+  const selectHistory = marketWindow(overview?.as_of, daysForTimeframe(timeframe));
+  const dailyComponents = selectHistory(smoothedComponentHistory);
+  const activeMacdData = timeframe === "30y" ? longViewMacdHistory : selectHistory(macdHistory);
   const activeStabilityData: Array<{ date: string; stability_score: number }> =
-    timeframe === "30y" ? (longViewData?.history ?? []) : smoothedComponentHistory;
+    timeframe === "30y" ? (longViewData?.history ?? []) : dailyComponents;
 
   if (loading) {
     return (
@@ -528,6 +527,7 @@ export default function AgricultureIndex() {
 
           <div className="surface-card p-4">
             <h2 className="text-base font-semibold text-stealth-100">Stability Score</h2>
+            <p className="mt-1 text-xs text-stealth-300" data-chart-dates="agriculture">{chartDates(activeStabilityData)}</p>
             <div className="mt-4 h-48">
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <LineChart
@@ -553,13 +553,13 @@ export default function AgricultureIndex() {
 
           <div className="grid gap-4 xl:grid-cols-3">
             <div className="surface-card p-4 xl:col-span-2">
-              <h2 className="text-base font-semibold text-stealth-100">Stability Components (History)</h2>
+              <h2 className="text-base font-semibold text-stealth-100">Stability Components (10-observation trailing averages)</h2>
               <div className="mt-4 h-72">
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                   <LineChart
                     accessibilityLayer
                     aria-label="Agriculture stability component history"
-                    data={smoothedComponentHistory}
+                    data={dailyComponents}
                     margin={CHART_MARGIN}
                   >
                     <CartesianGrid {...commonGridProps} />

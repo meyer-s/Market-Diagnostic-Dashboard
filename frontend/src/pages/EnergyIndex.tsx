@@ -1,3 +1,4 @@
+import { chartDates, marketWindow } from "../utils/marketWindow";
 import { formatDateTime } from "../utils/styleUtils";
 import { priorSpot } from "../utils/energyDates";
 import { useMemo, useState } from "react";
@@ -519,6 +520,7 @@ function CompositeHistoryChart({ history, surfaceClassName = "surface-card" }: {
   return (
     <div className={`${surfaceClassName} self-start p-3 sm:p-4`}>
       <CardHeader kicker="Energy Stability Score" title="Stability history" tooltipText="Higher scores indicate smaller price moves and lower volatility. Each contract needs 30 closes. Its last score stays eligible for up to seven calendar days." />
+      <p className="mb-1 text-xs text-stealth-300" data-chart-dates="energy">{chartDates(history)}</p>
       <p className="mb-3 text-xs leading-5 text-stealth-300">
         Recalculated using each contract’s trading days. A missing price leaves its last score in place for up to seven calendar days.
       </p>
@@ -1617,7 +1619,7 @@ function EnergyMethodologyPanel() {
             <li><span className="text-stealth-200 font-medium">EIA v2 API:</span> Annual electric power generation by fuel type</li>
           </ul>
           <p className="text-xs text-stealth-400 mt-1">
-            All scores are computed at request time from the most recent available data. Composite cache TTL is 20 minutes per timeframe window.
+            The score uses the scheduled snapshot shown above. The range selects calendar days through that snapshot. Charts omit dates with no observations.
           </p>
         </Section>
           </div>
@@ -1634,16 +1636,16 @@ function EnergyMethodologyPanel() {
 const TIMEFRAME_OPTIONS: Array<{ value: Timeframe; label: string }> = [
   { value: "90d",  label: "90D" },
   { value: "180d", label: "180D" },
-  { value: "365d", label: "1Y" },
+  { value: "365d", label: "365D" },
 ];
 
 export default function EnergyIndex() {
   const [timeframe, setTimeframe] = useState<Timeframe>("365d");
   const days = TIMEFRAME_DAYS[timeframe];
 
-  const overviewApi = useApi<EnergyOverview>(`/energy/overview?days=${days}`);
-  const historyApi  = useApi<EnergyHistory>(`/energy/history?days=${days}`);
-  const pricesApi   = useApi<EnergyPrices>(`/energy/prices?days=${days}`);
+  const overviewApi = useApi<EnergyOverview>(`/energy/overview?days=365`);
+  const historyApi  = useApi<EnergyHistory>(`/energy/history?days=365`);
+  const pricesApi   = useApi<EnergyPrices>(`/energy/prices?days=365`);
   const mixApi      = useApi<GenerationMix>(`/energy/mix`);
 
   const primaryDataPending = !overviewApi.data || !historyApi.data || !pricesApi.data;
@@ -1661,8 +1663,21 @@ export default function EnergyIndex() {
   }
 
   const overview = overviewApi.data;
-  const history  = historyApi.data;
-  const prices   = pricesApi.data;
+  const selectHistory = marketWindow(historyApi.data?.as_of, days);
+  const history = historyApi.data && {
+    ...historyApi.data,
+    stability_history: selectHistory(historyApi.data.stability_history),
+    composite_history: selectHistory(historyApi.data.composite_history),
+    radar_history: selectHistory(historyApi.data.radar_history),
+    alt_comparison: selectHistory(historyApi.data.alt_comparison, true),
+    biofuel_comparison: selectHistory(historyApi.data.biofuel_comparison, true),
+  };
+  const selectPrices = marketWindow(pricesApi.data?.as_of, days);
+  const prices = pricesApi.data && {
+    ...pricesApi.data,
+    fred_prices: Object.fromEntries(Object.entries(pricesApi.data.fred_prices)
+      .map(([name, rows]) => [name, selectPrices(rows)])) as EnergyPrices["fred_prices"],
+  };
   const mix      = mixApi.data;
 
   if (!overview) {

@@ -1,3 +1,4 @@
+import { chartDates, marketWindow } from "../utils/marketWindow";
 import { formatDateTime } from "../utils/styleUtils";
 import { useMemo, useState } from "react";
 import {
@@ -544,8 +545,9 @@ function CompositeHistoryChart({
       <CardHeader
         kicker="Stability Score History"
         title="Composite stability"
-        tooltipText="Above 60 means the market is absorbing the financing backdrop; below 40 means stability is weak."
+        tooltipText="Higher scores indicate greater stability. The chart uses calendar days through the scheduled snapshot."
       />
+      <p className="mb-2 text-xs text-stealth-300" data-chart-dates="real-estate">{chartDates(history)}</p>
       <div className="h-44">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <LineChart
@@ -1508,7 +1510,7 @@ function RealEstateMethodologyPanel() {
                 <li><span className="font-medium text-stealth-200">FRED:</span> MORTGAGE30US, DGS10, BAMLH0A0HYM2, HOUST, PERMIT, COMPUTSA, CUSR0000SAH1, CUSR0000SEHA, CPIEHOUSE, MEDCPIM158SFRBCLE, HSN1F</li>
               </ul>
               <p className="mt-1 text-xs text-stealth-400">
-                Scores are computed at request time. Composite cache TTL is 20 minutes per timeframe window.
+                The score uses the scheduled snapshot shown above. The range selects calendar days through that snapshot. Charts omit dates with no observations.
               </p>
             </Section>
           </div>
@@ -1525,7 +1527,7 @@ function RealEstateMethodologyPanel() {
 const TIMEFRAME_OPTIONS: Array<{ value: Timeframe; label: string }> = [
   { value: "90d",  label: "90D" },
   { value: "180d", label: "180D" },
-  { value: "365d", label: "1Y" },
+  { value: "365d", label: "365D" },
 ];
 
 const LONG_HORIZON_OPTIONS: Array<{ value: RealEstateHorizon; label: string }> =
@@ -1537,9 +1539,9 @@ export default function RealEstateDiagnostic() {
   const [longHorizonYears, setLongHorizonYears] = useState<RealEstateHorizon>(15);
   const days = TIMEFRAME_DAYS[timeframe];
 
-  const overviewApi      = useApi<RealEstateOverview>(`/real-estate/overview?days=${days}`);
-  const historyApi       = useApi<RealEstateHistory>(`/real-estate/history?days=${days}`);
-  const transmissionApi  = useApi<RealEstateTransmission>(`/real-estate/transmission?days=${days}`);
+  const overviewApi      = useApi<RealEstateOverview>(`/real-estate/overview?days=365`);
+  const historyApi       = useApi<RealEstateHistory>(`/real-estate/history?days=365`);
+  const transmissionApi  = useApi<RealEstateTransmission>(`/real-estate/transmission?days=365`);
   const longContextApi   = useApi<RealEstateContext>(`/real-estate/context?days=${LONG_HORIZON_CONTEXT_DAYS}`);
 
   const primaryDataPending = !overviewApi.data;
@@ -1579,8 +1581,23 @@ export default function RealEstateDiagnostic() {
   }
 
   const overview     = overviewApi.data;
-  const history      = historyApi.data;
-  const transmission = transmissionApi.data;
+  const selectHistory = marketWindow(historyApi.data?.as_of, days);
+  const history = historyApi.data && {
+    ...historyApi.data,
+    composite_history: selectHistory(historyApi.data.composite_history),
+    stability_history: selectHistory(historyApi.data.stability_history),
+    factor_history: selectHistory(historyApi.data.factor_history),
+  };
+  const series = transmissionApi.data;
+  const selectTransmission = marketWindow(series?.as_of, days);
+  const transmission = series && {
+    ...series,
+    mortgage_rate_30y: selectTransmission(series.mortgage_rate_30y),
+    treasury_10y: selectTransmission(series.treasury_10y),
+    indexed_xhb: selectTransmission(series.indexed_xhb, true),
+    indexed_vnq: selectTransmission(series.indexed_vnq, true),
+    credit_spread: selectTransmission(series.credit_spread),
+  };
   const context      = longContextApi.data;
 
   const groupsByPressure    = [...overview.groups].sort((a, b) => b.score - a.score);
