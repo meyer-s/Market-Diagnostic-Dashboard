@@ -252,7 +252,7 @@ export default function FedRatePath() {
             >
               <div className="fed-path-plot">
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                  <LineChart data={curve} margin={{ top: 8, left: 0, right: 10, bottom: 4 }}>
+                  <LineChart accessibilityLayer aria-label="Implied federal funds rate by scheduled meeting" data={curve} margin={{ top: 8, left: 0, right: 10, bottom: 4 }}>
                     <CartesianGrid {...commonGridProps} vertical={false} />
                     <XAxis {...commonXAxisProps} dataKey="time" type="number" scale="time" domain={["dataMin", "dataMax"]}
                       ticks={timeTicks} padding={{ left: 12, right: 12 }}

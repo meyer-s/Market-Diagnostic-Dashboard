@@ -15,3 +15,9 @@ async def fed_rate_path():
         "reference": reference, "latest_decision": latest_decision,
         "market_clock": clock, **get_market_prices(clock),
     }
+
+
+@router.get("/availability")
+def fed_rate_path_availability():
+    prices = get_market_prices(market_clock())
+    return {"available": bool(prices["configured"] and prices["rows"])}

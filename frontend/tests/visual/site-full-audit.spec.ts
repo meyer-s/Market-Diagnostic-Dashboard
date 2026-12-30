@@ -124,6 +124,7 @@ const indicatorCodes = [
 ] as const;
 
 const baseTargets: AuditTarget[] = [
+  { id: "market-chart", name: "Market Chart", path: "/market-chart", group: "route", template: "MarketChart" },
   { id: "fed-rate-path", name: "Fed Rate Path", path: "/research/fed-rate-path", group: "route", template: "FedRatePath" },
   { id: "day-shape-forms", name: "Day shapes in the field dictionary", path: "/market-weather?symbol=QQQ&view=dictionary#day-shapes", group: "route", template: "MarketWeatherSingle" },
   { id: "01-dashboard", name: "Dashboard", path: "/", group: "route", template: "Dashboard" },

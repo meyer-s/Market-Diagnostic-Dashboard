@@ -170,6 +170,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
   const trend = change?.points ?? 0;
   const trendColor = trend > 0 ? "text-green-400" : trend < 0 ? "text-red-400" : "text-stealth-300";
   const stale = data.stale_codes?.map(inputLabel).join(", ");
+  const partial = data.partial_codes?.map(inputLabel).join(", ");
   const missing = data.missing_codes?.map(inputLabel).join(", ");
 
   const periodLabel = trendPeriod === 365 ? "1 year" : trendPeriod === 180 ? "6 months" : "90 days";
@@ -320,9 +321,10 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
 
       {data.confidence && (
         <div className="text-xs leading-5 text-stealth-300">
-          {stale || missing ? (
+          {stale || missing || partial ? (
             <p className="text-amber-300">
               {stale && `Overdue or unverified inputs — ${stale}. `}
+              {partial && `Partial source coverage — ${partial}. `}
               {missing && `Missing inputs — ${missing}. `}
               {data.confidence === "LOW" && "Core data is incomplete or overdue."}
             </p>

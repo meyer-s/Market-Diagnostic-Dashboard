@@ -73,6 +73,7 @@ interface MetalIndicators {
     coverage?: { latest_reporting_countries: number; prior_year_reporting_countries: number; matched_yoy_countries: number; latest_reserve_share_countries?: number; matched_reserve_share_countries?: number; scope: string };
   };
   price_anchors: {
+    dollar_ratio_as_of?: string | null;
     au_dxy_ratio_zscore: number | null;
     ag_dxy_ratio_zscore: number | null;
     real_rate_signal: number | null;
@@ -737,6 +738,11 @@ export default function PreciousMetalsDiagnostic({ embedded = false }: { embedde
           className="page-stack"
           tabIndex={0}
         >
+          <MetalScoreContext metals={projections} gold={projections.find(p => p.metal === "AU")}
+            dollarDate={indicators.price_anchors.dollar_ratio_as_of}
+            moneyDate={indicators.data_quality?.m2?.as_of}
+            moneyGrowth={indicators.price_anchors.monetary_hedge_quality?.components.m2_growth_signal}
+          />
           <RegimeClassificationPanel
             indicators={indicators}
             supportingAvailable={supportingAvailable}
@@ -2086,7 +2092,7 @@ function ProjectionsPanel({ projections }: { projections: MetalProjection[] }) {
         </div>
       </div>
 
-      <MetalScoreContext metals={rankedProjections} />
+
 
       {/* Detailed Projections - Precious Metals */}
       <div className="mb-8">

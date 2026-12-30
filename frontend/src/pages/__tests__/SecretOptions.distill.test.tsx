@@ -556,6 +556,8 @@ describe("Secret Options desktop distillation", () => {
     expect(screen.getByRole("dialog", { name: "Roll ALPHA position" })).not.toBeNull();
     expect(screen.getByText(/does not submit an order/i)).not.toBeNull();
 
+    await user.clear(screen.getByLabelText(/^Roll date/i));
+    await user.type(screen.getByLabelText(/^Roll date/i), "2026-08-24");
     await user.type(screen.getByLabelText(/Old contract close fill/i), "3.25");
     await user.clear(screen.getByLabelText(/^Expiration/i));
     await user.type(screen.getByLabelText(/^Expiration/i), "2026-12-18");
@@ -571,6 +573,7 @@ describe("Secret Options desktop distillation", () => {
     );
     expect(rollCall).toBeDefined();
     expect(JSON.parse(String(rollCall?.[1]?.body))).toMatchObject({
+      roll_date: "2026-08-24",
       close_price: 3.25,
       open_price: 4.1,
       expiration: "2026-12-18",

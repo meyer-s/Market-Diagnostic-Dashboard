@@ -4,6 +4,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { useApi } from "../../hooks/useApi";
 import { Link, useLocation } from "react-router-dom";
 
 import {
@@ -18,7 +19,8 @@ import { PRODUCT_DESCRIPTOR, PRODUCT_NAME } from "./productIdentity";
 const MOBILE_NAV_ID = "topbar-mobile-navigation";
 type NavigationGroup = (typeof toolGroupOrder)[number];
 
-function GroupMenu({ group, open, onOpen, onClose, onToggle }: {
+function GroupMenu({ group, open, onOpen, onClose, onToggle, ratePath }: {
+  ratePath: boolean;
   group: NavigationGroup;
   open: boolean;
   onOpen: () => void;
@@ -29,7 +31,7 @@ function GroupMenu({ group, open, onOpen, onClose, onToggle }: {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const disclosureRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Array<HTMLAnchorElement | null>>([]);
-  const items = toolRoutes.filter((route) => route.toolGroup === group);
+  const items = toolRoutes.filter((route) => route.toolGroup === group && (ratePath || route.path !== "/research/fed-rate-path"));
   const label = toolGroupLabels[group];
   const menuId = `topbar-${group}-navigation`;
 
@@ -121,6 +123,8 @@ function GroupMenu({ group, open, onOpen, onClose, onToggle }: {
 }
 
 export default function Topbar() {
+  const { data: prices } = useApi<{ available: boolean }>("/fed-rate-path/availability");
+  const ratePath = prices?.available === true;
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openGroup, setOpenGroup] = useState<NavigationGroup | null>(null);
@@ -177,6 +181,7 @@ export default function Topbar() {
             <GroupMenu
               key={group}
               group={group}
+              ratePath={ratePath}
               open={openGroup === group}
               onOpen={() => { setMobileMenuOpen(false); setOpenGroup(group); }}
               onClose={() => setOpenGroup((current) => current === group ? null : current)}
@@ -231,7 +236,7 @@ export default function Topbar() {
           </div>
 
           {toolGroupOrder.map((group) => {
-            const groupItems = toolRoutes.filter((route) => route.toolGroup === group);
+            const groupItems = toolRoutes.filter((route) => route.toolGroup === group && (ratePath || route.path !== "/research/fed-rate-path"));
             if (groupItems.length === 0) return null;
             const isGroupActive = groupItems.some((item) =>
               isRouteActive(location.pathname, item),

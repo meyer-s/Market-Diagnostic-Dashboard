@@ -3009,6 +3009,31 @@ def _calendar_month_cutoff_frames(
     )
 
 
+_GLD_QUALITY_KEY = "gld-options:quality:v1"
+
+
+@router.get("/stocks/GLD/options-quality")
+def gld_options_quality():
+    """Only the last completed check. Never trigger a chain or broker request."""
+    from app.services.endpoint_response_cache import load_response_snapshot
+    saved = load_response_snapshot(_GLD_QUALITY_KEY)
+    if not saved or not saved.is_fresh(900):
+        return {"status": "unknown"}
+    return {**saved.payload, "checked_at": saved.cached_at.isoformat() + "Z"}
+
+
+def _save_gld_quality(metrics):
+    from app.services.endpoint_response_cache import store_response_snapshot
+    reasons = set(metrics.get("quality_reasons") or [])
+    missing_time = {"quote_observation_unavailable", "iv30_contributor_observation_incomplete"} & reasons
+    usable = metrics.get("mispricing_usable") is True and not missing_time
+    store_response_snapshot(_GLD_QUALITY_KEY, {
+        "status": "usable" if usable else "unusable",
+        "missing_time": bool(missing_time),
+        "fallback": "fallback_provider_used" in reasons,
+    })
+
+
 @router.get("/stocks/{ticker}/projections")
 def get_stock_projections(
     ticker: str = Path(..., description="Stock ticker symbol (e.g., AAPL, TSLA)"),
@@ -3319,6 +3344,9 @@ def _get_stock_projections(ticker: str, history_window: str):
         price=float(df["Close"].iloc[-1]) if not df.empty else None,
         price_metadata=price_metadata,
     )
+
+    if ticker == "GLD" and not cached_payload and history_window == "252d":
+        _save_gld_quality(optionality)
 
     if options_flow:
         # Strike and OI counts can still be inspected as observations. A trade

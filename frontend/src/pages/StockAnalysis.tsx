@@ -1,3 +1,4 @@
+import { GoldOptionsCheck } from "../components/metals/GoldRead";
 /**
  * Stock Analysis Page
  * 
@@ -1483,6 +1484,7 @@ export default function StockAnalysis() {
         </div>
       )}
 
+      {loading && searchTicker === "GLD" && <GoldOptionsCheck />}
       {loading && chartData && (
         <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-sm text-sky-100" role="status" aria-live="polite">
           Refreshing {searchTicker} evidence. The last completed analysis remains visible.

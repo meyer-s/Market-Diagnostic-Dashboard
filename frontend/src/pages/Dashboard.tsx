@@ -1,3 +1,4 @@
+import { GoldPin } from "../components/metals/GoldRead";
 import WeeklyDrivers from "../components/widgets/WeeklyDrivers";
 import { contribution, type Overview } from "../utils/systemHistory";
 import { useState, useEffect, useMemo } from "react";
@@ -81,6 +82,7 @@ export default function Dashboard() {
       </div>
 
       {report && <WeeklyDrivers report={report} />}
+      <GoldPin />
       {dashboardError && (
         <div className="surface-card border-red-800/70 p-4 sm:p-5" role="alert">
           <p className="text-sm font-semibold text-red-200">Some dashboard evidence is unavailable.</p>

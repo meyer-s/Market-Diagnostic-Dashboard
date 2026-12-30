@@ -68,6 +68,12 @@ async def scheduled_etl_job():
             except Exception as e:
                 logger.error(f"❌ AAS data ingestion failed: {e}", exc_info=True)
             
+            try:
+                from app.services.metals_money import refresh_money
+                await asyncio.to_thread(refresh_money)
+            except Exception as exc:
+                logger.warning("Broad money refresh unavailable (%s)", type(exc).__name__)
+
             # --- Precious Metals Ingestion ---
             logger.info("?? Ingesting precious metals data...")
             try:

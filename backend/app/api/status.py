@@ -67,10 +67,12 @@ def get_system_status():
             elif value.state == "YELLOW":
                 yellow_count += 1
 
+        partial = incomplete_page_inputs(db, timestamps_by_code)
         composite_result = compute_weighted_composite(
             scores_by_code,
             weights_by_code,
             timestamps_by_code=timestamps_by_code,
+            partial_codes=partial,
             freshness_horizons_by_code={code: spec.freshness_horizon_days for code, spec in specs.items()},
             core_codes=[code for code, spec in specs.items() if spec.is_core],
         )
@@ -90,7 +92,7 @@ def get_system_status():
             "missing_codes": composite_result["missing_codes"],
             "stale_codes": composite_result["stale_codes"],
             "weights_used": composite_result["weights_used"],
-            "partial_codes": incomplete_page_inputs(db, timestamps_by_code),
+            "partial_codes": partial,
             "observations": {code: stamp.isoformat() + "Z" for code, stamp in timestamps_by_code.items()},
             "input_states": {ind.code: latest[ind.id].state for ind in indicators if ind.code in scores_by_code},
             "contributions": {code: round(scores_by_code[code] * weight, 2)

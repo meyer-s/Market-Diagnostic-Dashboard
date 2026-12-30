@@ -13,6 +13,7 @@ def compute_weighted_composite(
     as_of: Optional[datetime] = None,
     freshness_horizons_by_code: Optional[Dict[str, int]] = None,
     core_codes: Optional[Iterable[str]] = None,
+    partial_codes: Optional[Iterable[str]] = None,
 ) -> dict:
     current_time = as_of or datetime.utcnow()
     freshness = freshness_horizons_by_code or {}
@@ -80,9 +81,10 @@ def compute_weighted_composite(
     else:
         state = "RED"
 
-    if missing_core or stale_core or not checks:
+    partial = set(partial_codes or [])
+    if missing_core or stale_core or not checks or partial & core_code_set:
         confidence = "LOW"
-    elif stale_codes or missing_codes:
+    elif stale_codes or missing_codes or partial:
         confidence = "MEDIUM"
     else:
         confidence = "HIGH"

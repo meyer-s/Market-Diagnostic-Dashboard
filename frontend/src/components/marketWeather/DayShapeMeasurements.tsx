@@ -122,7 +122,7 @@ const representations = [
 ];
 const cell = "border-b border-stealth-700 px-3 py-3 text-left align-top";
 const pct = (value: number) => `${(100 * value).toFixed(1)}%`;
-const score = (value: number | null) =>
+const formatValidation = (value: number | null) =>
   value === null ? "Undefined" : value.toFixed(3);
 const change = (value: number) =>
   `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
@@ -463,9 +463,9 @@ export default function DayShapeMeasurements({ symbol }: { symbol: string }) {
                   </th>
                   <td className={cell}>{item.clusters}</td>
                   <td className={cell}>{pct(1 - item.test_assigned)}</td>
-                  <td className={cell}>{score(item.validation_stability)}</td>
+                  <td className={cell}>{formatValidation(item.validation_stability)}</td>
                   <td className={cell}>
-                    {score(
+                    {formatValidation(
                       item.algorithm === "hdbscan"
                         ? item.test_agreement.ari_assigned
                         : item.test_agreement.ari_all,

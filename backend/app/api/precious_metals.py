@@ -1,3 +1,4 @@
+from app.services.metals_money import money_panel
 from fastapi import APIRouter, HTTPException, Query
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -410,7 +411,35 @@ def _compute_real_rate_signal(db) -> Optional[float]:
     return -zscore
 
 
+def _dollar_current(stamp, now=None):
+    """H.10 publishes the previous business week at 16:15 ET on Monday,
+    or on the next business day. https://www.federalreserve.gov/releases/h10/
+    """
+    from zoneinfo import ZoneInfo
+    from pandas.tseries.holiday import USFederalHolidayCalendar
+
+    if not stamp:
+        return False
+    eastern = ZoneInfo("America/New_York")
+    now = (now or datetime.now(timezone.utc)).astimezone(eastern)
+    day = stamp.date()
+    if day > now.date() or (now.date() - day).days > 14 or day.weekday() >= 5:
+        return False
+    monday = day - timedelta(days=day.weekday())
+    holidays = set(USFederalHolidayCalendar().holidays(monday, monday + timedelta(days=21)).date)
+    friday = monday + timedelta(days=4)
+    while friday in holidays:
+        friday -= timedelta(days=1)
+    due = monday + timedelta(days=14 if day >= friday else 7)
+    while due in holidays or due.weekday() >= 5:
+        due += timedelta(days=1)
+    return now < datetime(due.year, due.month, due.day, 16, 15, tzinfo=eastern)
+
+
 def _compute_m2_growth_signal(db) -> Optional[float]:
+    panel = money_panel(db)
+    if panel:
+        return panel["yoy"] / 10.0
     latest = db.query(MacroLiquidityData).filter(
         MacroLiquidityData.global_m2.between(10, 500),
         MacroLiquidityData.source == VERIFIED_M2_SOURCE,
@@ -486,7 +515,7 @@ def _monetary_hedge_components(db, real_rate_signal=None, m2_growth_signal=None)
     latest = _session_ratios(db).filter(
         MetalRatio.metal1 == "AU", MetalRatio.metal2 == "DXY"
     ).order_by(desc(MetalRatio.date)).first()
-    gold_usd = latest.zscore_2y if latest and _is_fresh(latest.date, FRESHNESS_DAYS["metal_ratios"]) else None
+    gold_usd = latest.zscore_2y if latest and _dollar_current(latest.date) else None
     values = {
         "gold_usd_zscore": gold_usd,
         "real_rate_signal": real_rate_signal if real_rate_signal is not None else _compute_real_rate_signal(db),
@@ -827,8 +856,8 @@ def get_regime_classification():
             au_ag = au_ag if au_ag and _is_fresh(au_ag.date, FRESHNESS_DAYS["metal_ratios"]) else None
             pt_au = pt_au if pt_au and _is_fresh(pt_au.date, FRESHNESS_DAYS["metal_ratios"]) else None
             pd_au = pd_au if pd_au and _is_fresh(pd_au.date, FRESHNESS_DAYS["metal_ratios"]) else None
-            au_dxy = au_dxy if au_dxy and _is_fresh(au_dxy.date, FRESHNESS_DAYS["metal_ratios"]) else None
-            ag_dxy = ag_dxy if ag_dxy and _is_fresh(ag_dxy.date, FRESHNESS_DAYS["metal_ratios"]) else None
+            au_dxy = au_dxy if au_dxy and _dollar_current(au_dxy.date) else None
+            ag_dxy = ag_dxy if ag_dxy and _dollar_current(ag_dxy.date) else None
             macro_record = db.query(MacroLiquidityData).order_by(
                 desc(MacroLiquidityData.date)
             ).first()
@@ -870,6 +899,7 @@ def get_regime_classification():
                 },
                 "price_anchors": {
                     "au_dxy_ratio_zscore": au_dxy.zscore_2y if au_dxy else None,
+                    "dollar_ratio_as_of": au_dxy.date.date().isoformat() if au_dxy else None,
                     "ag_dxy_ratio_zscore": ag_dxy.zscore_2y if ag_dxy else None,
                     "real_rate_signal": real_rate_signal,
                     "m2_growth_signal": m2_growth_signal,
@@ -896,7 +926,7 @@ def get_regime_classification():
                     "etf_flow_divergence": etf_divergence if latest_etf else None
                 },
                 "data_quality": {
-                    "m2": _source_quality(
+                    "m2": money_panel(db) or _source_quality(
                         m2_record, cadence="fixed four-economy broad-money proxy",
                         max_age_days=M2_MAX_AGE_DAYS,
                         source_name="FRED US/eurozone/Japan/UK broad money at approximate FX",
@@ -1369,6 +1399,9 @@ def get_market_caps():
                 MacroLiquidityData.global_m2.between(10, 500),
             ).order_by(desc(MacroLiquidityData.date)).first()
             global_m2_usd = (macro.global_m2 * 1e12) if macro and _is_fresh(macro.date, M2_MAX_AGE_DAYS) else None
+            panel = money_panel(db)
+            if panel:
+                global_m2_usd = panel["current"]["value"] * 1e12
             metals_to_m2_ratio = (
                 (total_value / global_m2_usd) * 100
                 if global_m2_usd and total_value
@@ -1379,7 +1412,7 @@ def get_market_caps():
                 "metals": market_caps,
                 "total_market_cap_usd": total_value if total_value else None,
                 "global_m2_usd": global_m2_usd,
-                "m2_quality": _source_quality(macro, cadence="fixed four-economy broad-money proxy", max_age_days=M2_MAX_AGE_DAYS),
+                "m2_quality": panel or _source_quality(macro, cadence="fixed four-economy broad-money proxy", max_age_days=M2_MAX_AGE_DAYS),
                 "metals_to_m2_pct": metals_to_m2_ratio,
                 "notes": {
                     "tracked_stock": "Computed from latest ETF holdings; gold includes latest CB holdings.",

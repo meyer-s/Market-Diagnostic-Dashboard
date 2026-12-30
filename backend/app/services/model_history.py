@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from app.models.indicator import Indicator
 from app.models.indicator_value import IndicatorValue
 from app.services.indicator_specs import iter_indicator_specs
+from app.services.system_overview_inputs import incomplete_page_inputs
 from app.utils.system_scoring import compute_weighted_composite
 
 
@@ -85,10 +86,12 @@ def model_history(db, days):
         total_count = len(scores_by_code)
         green_count = max(0, total_count - red_count - yellow_count)
 
+        partial = incomplete_page_inputs(db, timestamps_by_code) if current_date == end_date else []
         composite_result = compute_weighted_composite(
             scores_by_code,
             weights_by_code,
             timestamps_by_code=timestamps_by_code,
+            partial_codes=partial,
             as_of=min(datetime.utcnow(), datetime.combine(current_date, datetime.max.time())),
             freshness_horizons_by_code={code: spec.freshness_horizon_days for code, spec in specs.items()},
             core_codes=[code for code, spec in specs.items() if spec.is_core],

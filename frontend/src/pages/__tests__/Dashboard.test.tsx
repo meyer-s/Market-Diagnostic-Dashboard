@@ -16,6 +16,9 @@ vi.mock("../../utils/apiUtils", async () => {
   };
 });
 
+vi.mock("../../components/metals/GoldRead", () => ({
+  GoldPin: () => <div>Gold pin</div>,
+}));
 vi.mock("../../components/widgets/SystemOverviewWidget", () => ({
   default: () => <div>System Overview Widget</div>,
 }));

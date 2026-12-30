@@ -1,3 +1,4 @@
+import { GoldOptionsCheck } from "./GoldRead";
 import { useEffect } from "react";
 import { useApi } from "../../hooks/useApi";
 import DataScroller from "../ui/DataScroller";
@@ -77,8 +78,36 @@ function ContextMetric({ label, value, detail, href }: ContextMetricProps) {
   );
 }
 
-export default function MetalScoreContext({ metals }: { metals: { metal: string; metal_name: string }[] }) {
+export function goldEvidence(data: ScoreContext) {
+  const opposing: string[] = [];
+  const supporting: string[] = [];
+  const absent: string[] = [];
+  const add = (signal: number | null, name: string, unit: string, day: string | null, inverse: boolean) => {
+    if (signal == null || !day) { absent.push(name); return; }
+    if (signal === 0) return;
+    ((signal > 0) !== inverse ? supporting : opposing).push(`${name} ${signed(signal, 2, unit)} · ${day}`);
+  };
+  const { dollar, real_yields: rates } = data.macro;
+  add(dollar.status === "fresh" ? dollar.change_20 : null, "Broad dollar", "%", dollar.as_of, true);
+  add(rates.status === "fresh" ? rates.change_20 : null, "10-year real yield", " bp", rates.as_of, true);
+  add(data.gld.status === "fresh" ? data.gld.holdings_change_20_pct : null, "GLD ounces", "%", data.gld.as_of, false);
+  const price = data.metals.AU?.price_structure;
+  if (price?.status !== "fresh" || !price.range_break) absent.push("Gold range");
+  else if (price.range_break !== "inside") {
+    (price.range_break === "above" ? supporting : opposing).push(`Gold ${price.range_break} its prior 20-session range · ${price.as_of}`);
+  }
+  return { opposing, supporting, absent };
+}
+
+export default function MetalScoreContext({ metals, gold, dollarDate, moneyDate, moneyGrowth }: {
+  metals: { metal: string; metal_name: string }[];
+  gold?: { current_price: number | null; source_session_date?: string };
+  dollarDate?: string | null;
+  moneyDate?: string | null;
+  moneyGrowth?: number | null;
+}) {
   const { data, loading, error, refetch } = useApi<ScoreContext | { status: "refreshing" }>("/precious-metals/projections/context");
+  const evidence = data?.status === "ready" ? goldEvidence(data) : null;
   const refreshing = data?.status === "refreshing";
   useEffect(() => {
     const timer = window.setTimeout(refetch, refreshing ? 5_000 : 300_000);
@@ -87,6 +116,38 @@ export default function MetalScoreContext({ metals }: { metals: { metal: string;
 
   return (
     <section className="mb-6 rounded-2xl border border-stealth-700 bg-stealth-950/55 p-4" aria-labelledby="metals-context-heading">
+      <div id="gold-now" className="mb-5 border-b border-stealth-700 pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-white">Gold futures · {gold?.current_price == null ? "Price unavailable" : `$${gold.current_price.toFixed(2)}/oz`}</h2>
+            <p className="mt-1 text-xs text-stealth-300">{gold?.source_session_date} · 20-session evidence for a rise in gold</p>
+          </div>
+          <a className="text-sm font-semibold text-sky-300" href="/stock-analysis/GLD">Open GLD analysis →</a>
+        </div>
+        {evidence ? (
+          <>
+            <div className="my-3 grid gap-3 md:grid-cols-2">
+              {[{ label: "Against a rise", items: evidence.opposing, tone: "text-rose-300" },
+                { label: "Supporting a rise", items: evidence.supporting, tone: "text-green-300" }].map(side => (
+                <div key={side.label} className="rounded-xl border border-stealth-700 bg-stealth-950/50 p-3">
+                  <h3 className={`text-sm font-semibold ${side.tone}`}>{side.label}</h3>
+                  <ul className="mt-2 space-y-1 text-sm text-stealth-200">
+                    {side.items.map(line => <li key={line}>{line}</li>)}
+                    {!side.items.length && <li>No directional evidence among available readings.</li>}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            {evidence.absent.length > 0 && <p className="text-xs text-amber-300">Missing or late · {evidence.absent.join(", ")}</p>}
+          </>
+        ) : <p className="my-3 text-sm text-stealth-300">{loading || refreshing ? "Checking gold evidence…" : "Gold evidence unavailable."}</p>}
+        <p className="mb-2 text-xs leading-5 text-stealth-300">
+          Rising real yields and a stronger dollar count against a rise in this comparison. These relationships can change.
+          {" "}Gold / broad dollar through {dollarDate ?? "unavailable"}.
+          {" "}Four-economy money growth {moneyGrowth == null ? "unavailable" : `${signed(moneyGrowth * 10, 2, "%")} year over year through ${moneyDate?.slice(0, 7)}`}.
+        </p>
+        <GoldOptionsCheck />
+      </div>
       <h2 id="metals-context-heading" className="text-xl font-bold text-white">Macro, ETF activity &amp; price structure</h2>
       {data?.status === "ready" ? (
         <>

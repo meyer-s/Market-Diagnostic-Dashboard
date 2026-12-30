@@ -32,7 +32,7 @@ from app.services.ingestion.breadth_utils import (
 )
 from app.services.ingestion.sentiment_sources import fetch_sentiment_component_series
 from app.services.sector_divergence import compute_alignment_score, split_defensive_cyclical_scores
-from app.services.system_overview_inputs import is_page_input, publish_page_input
+from app.services.system_overview_inputs import incomplete_page_inputs, is_page_input, publish_page_input
 from app.services.bond_market_stability import build_bond_market_stability_history
 from app.services.indicator_specs import iter_indicator_specs
 from app.utils.system_scoring import compute_weighted_composite
@@ -1286,10 +1286,12 @@ class ETLRunner:
 
         specs = {spec.code: spec for spec in iter_indicator_specs()}
         timestamps_by_code = {indicator_map[value.indicator_id].code: value.timestamp for value in latest if value.indicator_id in indicator_map}
+        partial = incomplete_page_inputs(db, timestamps_by_code)
         composite_result = compute_weighted_composite(
             scores_by_code,
             weights_by_code,
             timestamps_by_code=timestamps_by_code,
+            partial_codes=partial,
             freshness_horizons_by_code={code: spec.freshness_horizon_days for code, spec in specs.items()},
             core_codes=[code for code, spec in specs.items() if spec.is_core],
         )

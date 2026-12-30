@@ -384,7 +384,7 @@ export default function AASWidget({ timeframe = '90d', impact, onInsight }: AASW
 
         {/* Regime */}
         <div className="mb-4">
-          <p className="text-xs text-stealth-400 mb-1">Current Regime</p>
+          <p className="text-xs text-stealth-400 mb-1">Combined metals and crypto regime</p>
           <div 
             className="text-base font-semibold"
             style={{ color: getRegimeColor(aasData.regime) }}
