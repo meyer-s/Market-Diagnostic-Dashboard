@@ -110,3 +110,38 @@ describe("sampled daily stock histories", () => {
     expect(panel.getAllByText("\u2014", { selector: "dd" })).toHaveLength(2);
   });
 });
+
+describe("full listing directories and consolidated shares", () => {
+  const directory = [{ date: example.sessions[1], published: "2026-12-28T21:32:00-05:00",
+    american: { issues: 308, etfs: 0 }, nyse: { issues: 2800, etfs: 70 }, nasdaq: { issues: 5510, etfs: 1300 } }];
+  const consolidated = [{ date, nyse: { shares: 2300000, trades: 3100 }, nasdaq: { shares: 4500000, trades: 12340 } }];
+  it("uses the correct date for each measure, leaving directory gaps blank and keeping venue volume separate", () => {
+    api.mockReturnValue({ data: { ...example, directory, consolidated } });
+    render(<ExchangeHistory days={90} />);
+    const panel = within(screen.getByRole("region", { name: "Exchange-wide listing history" }));
+    expect(panel.getByText(/1 session behind/)).toBeDefined();
+    expect(panel.getByText("0 ETFs included")).toBeDefined();
+    const plot = panel.getByLabelText("NYSE American securities listed by session");
+    expect(JSON.parse(plot.textContent!).map((r: { value: number }) => r.value)).toEqual([null, 308, null]);
+    fireEvent.click(panel.getByRole("button", { name: "Shares traded" }));
+    expect(panel.queryByText(/session behind/)).toBeNull();
+    expect(panel.getByText("12,340 trades")).toBeDefined();
+    expect(panel.getByText(/Tape B combines/)).toBeDefined();
+    expect(panel.queryByLabelText("NYSE American consolidated shares by session")).toBeNull();
+    expect(screen.getByLabelText("NYSE daily executed share volume")).toBeDefined();
+    fireEvent.click(panel.getByText("Daily listings, shares and trades"));
+    expect(panel.getByRole("cell", { name: "2,300,000" })).toBeDefined();
+    expect(panel.getAllByRole("rowheader")).toHaveLength(3);
+    expect(panel.getAllByRole("cell", { name: "\u2014" })).toHaveLength(14);
+  });
+
+  it("can show verified directory records alone without guessing volume or breadth", () => {
+    const missing = { latest: null, history: [] };
+    api.mockReturnValue({ data: { ...example, directory, issues: missing, venues: missing } });
+    render(<ExchangeHistory days={90} />);
+    expect(screen.getByLabelText("Nasdaq securities listed by session")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Shares traded" })).toBeNull();
+    expect(screen.queryByLabelText("Calculated stock samples")).toBeNull();
+    expect(screen.queryByLabelText("Reported exchange history")).toBeNull();
+  });
+});

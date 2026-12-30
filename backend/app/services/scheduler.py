@@ -389,6 +389,14 @@ async def scheduled_crypto_market_refresh_job():
         logger.exception("Crypto quote refresh failed")
 
 
+async def scheduled_directory_job():
+    from app.services.exchange_directory import refresh_exchange_directory
+    try:
+        await asyncio.to_thread(refresh_exchange_directory)
+    except Exception:
+        logger.exception("Listing directory check failed")
+
+
 async def scheduled_listing_breadth_job():
     from app.services.listing_breadth import refresh_listing_breadth
     try:
@@ -405,6 +413,13 @@ def start_scheduler():
     - Run every 4 hours during weekdays (market data updates)
     - Skip weekends when markets are closed
     """
+    if scheduler.get_job("exchange_directory") is None:
+        scheduler.add_job(
+            scheduled_directory_job,
+            CronTrigger(day_of_week="mon-fri", hour="18,22", minute=45, timezone="America/New_York"),
+            id="exchange_directory", name="Post-close exchange directories",
+            replace_existing=True, max_instances=1, coalesce=True, misfire_grace_time=900,
+        )
     if scheduler.get_job("listing_breadth") is None:
         scheduler.add_job(
             scheduled_listing_breadth_job,

@@ -9,6 +9,7 @@ import httpx
 import pandas as pd
 from fastapi import APIRouter, Query
 
+from app.services.exchange_directory import directory_history
 from app.services.exchange_reports import reported_history
 from app.services.listing_breadth import sample_view
 from app.services.ingestion.yahoo_client import download_batch, symbol_history
@@ -906,6 +907,7 @@ def _refresh_in_progress_fallback(
 @router.get("/market-internals/reported-history")
 def get_reported_history(days: int = Query(90, ge=30, le=365)):
     data = reported_history(days)
+    data["directory"] = directory_history(data["sessions"])
     data["samples"] = sample_view(days)["markets"]
     return data
 

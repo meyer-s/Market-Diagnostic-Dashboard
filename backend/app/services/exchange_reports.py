@@ -3,6 +3,7 @@ import csv
 from datetime import date, datetime, timedelta, timezone
 import io
 import logging
+import re
 from math import isfinite
 
 import requests
@@ -18,6 +19,18 @@ VENUES = {"NYSE American (A)": "american", "NYSE (N)": "nyse", "NASDAQ (Q)": "na
 # A gross discrepancy calls the whole Nasdaq row into question. Tape C
 # covers Nasdaq listings across venues, not executions on Nasdaq alone.
 MAX_DIFFERENCE = 0.02
+# Cboe participant codes observed across the daily and monthly files. Include
+# all three FINRA reporting facilities, even when a venue has no executions.
+_CENTERS = frozenset("A B C DB DN DQ G H J K L M N P Q U V X Y Z".split())
+
+
+def _centers(day):
+    expected = _CENTERS
+    if day < "2025-10-14":
+        expected = expected - {"G"}
+    if day >= "2026-07-10":
+        expected = expected | {"F"}
+    return expected
 
 
 def completed_sessions(now, days=365):
@@ -52,6 +65,8 @@ def parse_venues(content, year, sessions):
     for field in ("Shares", "Trade Count"):
         columns.update(f"{prefix} {field}" for prefix in ("Tape A", "Tape B", "Tape C", "Total"))
     seen = set()
+    centers = {}
+    consolidated = {}
     dates = {}
     for row in _rows(content, columns):
         day, name = row["Day"], row["Market Participant"]
@@ -62,6 +77,10 @@ def parse_venues(content, year, sessions):
             continue
         values = dates.setdefault(day, {"tape_shares": 0, "tape_trades": 0})
         key = VENUES.get(name)
+        match = re.search(r"\(([A-Z]+)\)$", name)
+        code = match[1] if match else None
+        centers.setdefault(day, []).append(code)
+        tapes = consolidated.setdefault(day, {m: {"shares": 0, "trades": 0} for m in ("nyse", "nasdaq")})
         for field, target in (("Shares", "tape_shares"), ("Trade Count", "tape_trades")):
             # Off-exchange reporting facilities can report fractional shares.
             whole = bool(key) or field == "Trade Count"
@@ -70,8 +89,17 @@ def parse_venues(content, year, sessions):
             if abs(sum(parts) - total) > (0 if whole else 0.00001):
                 raise ValueError("Cboe tape totals disagree")
             values[target] += parts[2]
+            # The monthly file sums each center's daily whole shares.
+            # Tape B pools several primary listings and cannot isolate American.
+            metric = "shares" if field == "Shares" else "trades"
+            for market, n in (("nyse", parts[0]), ("nasdaq", parts[2])):
+                tapes[market][metric] += int(n)
             if key and field == "Shares" and total:
                 values[key] = total
+    for day, codes in centers.items():
+        if (len(codes) == len(set(codes)) and set(codes) == _centers(day)
+                and all(v > 0 for tape in consolidated[day].values() for v in tape.values())):
+            dates[day]["consolidated"] = consolidated[day]
     return {day: values for day, values in dates.items()
             if all(key in values for key in VENUES.values()) and values["tape_shares"] and values["tape_trades"]}
 
@@ -122,13 +150,17 @@ def collect(now, previous=None):
         year_key = str(year)
         prior = previous.get(year_key, {})
         current = dict(prior)
-        if year < now.astimezone(ET).year and prior.get("closed"):
+        prior_tapes = {d for d, row in prior.get("venues", {}).items()
+                       if d in sessions and "consolidated" in row}
+        if year < now.astimezone(ET).year and prior.get("closed") and prior_tapes:
             updated[year_key] = prior
             continue
         try:
             volumes = parse_venues(_download(CBOE.format(year)), year, sessions)
             if not volumes or not set(prior.get("venues", {})).intersection(sessions).issubset(volumes):
                 raise ValueError("Venue dates regressed")
+            if any("consolidated" not in volumes[d] for d in prior_tapes):
+                raise ValueError("Consolidated coverage regressed")
             current["venues"] = volumes
             current["venue_check"] = now.isoformat()
         except Exception as exc:
@@ -162,7 +194,7 @@ def refresh_exchange_reports():
 def history_view(reports, now, days):
     """Report actual dates, not HTTP request times. Keep gaps visible."""
     sessions = completed_sessions(now, days)
-    output = {}
+    output = {"consolidated": []}
     for field, checked in (("venues", "venue_check"), ("issues", "issue_check")):
         rows = []
         for day in sessions:
@@ -171,6 +203,8 @@ def history_view(reports, now, days):
             if not value:
                 continue
             if field == "venues":
+                if "consolidated" in value:
+                    output["consolidated"].append({"date": day, **value["consolidated"]})
                 value = {name: value[name] for name in VENUES.values()}
             rows.append({"date": day, **value})
         valid = [row for row in rows if "gap" not in row]
