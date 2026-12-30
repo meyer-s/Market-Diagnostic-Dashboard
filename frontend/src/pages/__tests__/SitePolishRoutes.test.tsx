@@ -276,7 +276,7 @@ describe("site-polish route contracts", () => {
       as_of: new Date().toISOString(),
       exchanges: {
         amex: { ...unavailableBucket, label: "AMEX" },
-        nyse: { ...unavailableBucket, label: "NYSE" },
+        nyse: { ...unavailableBucket, label: "NYSE", unavailable_reason: "unverified_declining_volume" },
         nsdq: { ...unavailableBucket, label: "Nasdaq" },
       },
     });
@@ -285,7 +285,9 @@ describe("site-polish route contracts", () => {
 
     expect(await screen.findByRole("heading", { name: "No usable exchange snapshots" })).not.toBeNull();
     expect(screen.getByText("0 of 3 exchanges representative")).not.toBeNull();
-    expect(screen.getAllByText(/did not return enough fields/)).toHaveLength(3);
+    expect(screen.getAllByText(/did not return enough fields/)).toHaveLength(2);
+    expect(screen.getByText(/NYSE declining volume has no verified source/)).not.toBeNull();
+    expect(screen.queryByText("New highs")).toBeNull();
     expect(screen.queryByText("3 of 3 exchanges representative")).toBeNull();
   });
 

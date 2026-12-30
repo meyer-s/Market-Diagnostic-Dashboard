@@ -115,9 +115,11 @@ BREADTH_SYMBOL_CANDIDATES = {
         "advancing": ["^ADVN"],
         "declining": ["^DECL"],
         "volume_advancing": ["^UVOL"],
-        "volume_declining": ["^DVOL"],
+        # Yahoo resolves ^DVOL to an ETF and ^NYL to the NYSE World Leaders
+        # Index. Neither measures internal NYSE activity.
+        "volume_declining": [],
         "new_highs": ["^NYHGH", "^NYSH"],
-        "new_lows": ["^NYLOW", "^NYL"],
+        "new_lows": ["^NYLOW"],
     },
     "nsdq": {
         "advancing": ["^ADVNQ", "^ADVD"],
@@ -499,7 +501,7 @@ def _build_bucket_from_breadth_symbols(
     close_frame: pd.DataFrame | None = None,
 ) -> dict[str, object] | None:
     candidates = BREADTH_SYMBOL_CANDIDATES.get(exchange_key)
-    if not candidates:
+    if not candidates or not all(candidates.values()):
         return None
 
     adv = _fetch_breadth_metric_series(candidates["advancing"], close_frame)
@@ -509,23 +511,26 @@ def _build_bucket_from_breadth_symbols(
     highs = _fetch_breadth_metric_series(candidates["new_highs"], close_frame)
     lows = _fetch_breadth_metric_series(candidates["new_lows"], close_frame)
 
-    if not adv or not dec or not uvol or not dvol:
+    # A missing high or low count is not a measured zero. Keep all six
+    # readings on the same date and reject a partial or stale latest row.
+    metrics = (adv, dec, uvol, dvol, highs, lows)
+    if not all(metrics):
         return None
-
-    common_dates = sorted(set(adv.keys()) & set(dec.keys()) & set(uvol.keys()) & set(dvol.keys()))
-    if len(common_dates) < 20:
+    latest_day = max(max(metric) for metric in metrics)
+    today = datetime.now(timezone.utc).date()
+    if not 0 <= (today - datetime.fromisoformat(latest_day).date()).days <= 7:
         return None
-
-    common_dates = common_dates[-lookback_days:]
+    common_dates = sorted(set(adv).intersection(dec, uvol, dvol, highs, lows))
     history: list[dict[str, object]] = []
-
     for date_key in common_dates:
-        adv_val = max(float(adv.get(date_key, 0.0)), 0.0)
-        dec_val = max(float(dec.get(date_key, 0.0)), 0.0)
-        uvol_val = max(float(uvol.get(date_key, 0.0)), 0.0)
-        dvol_val = max(float(dvol.get(date_key, 0.0)), 0.0)
-        high_val = max(float(highs.get(date_key, 0.0)), 0.0)
-        low_val = max(float(lows.get(date_key, 0.0)), 0.0)
+        values = [metric[date_key] for metric in metrics]
+        if not all(value >= 0 and float(value).is_integer() for value in values):
+            continue
+        adv_val, dec_val, uvol_val, dvol_val, high_val, low_val = values
+        if adv_val + dec_val <= 0 or uvol_val + dvol_val <= 0:
+            continue
+        if universe_size and max(adv_val + dec_val, high_val + low_val) > universe_size:
+            continue
 
         effective_universe = max(universe_size, int(adv_val + dec_val))
         participation_pct = float((adv_val + dec_val) / max(effective_universe, 1) * 100.0)
@@ -541,6 +546,9 @@ def _build_bucket_from_breadth_symbols(
         )
         history.append({"date": date_key, **snap})
 
+    if len(history) < 20 or history[-1]["date"] != latest_day:
+        return None
+    history = history[-lookback_days:]
     latest = history[-1]
     return {
         "label": label,
@@ -664,7 +672,7 @@ def _build_market_internals_overview(
     shared_snapshot,
 ) -> dict[str, object]:
     now = datetime.now(timezone.utc)
-    cache_key = f"market-internals:overview:{days}"
+    cache_key = f"market-internals:overview:v2:{days}"
     cached = _cached_by_days.get(days)
     if cached:
         cached_at = cached.get("cached_at")
@@ -676,6 +684,7 @@ def _build_market_internals_overview(
     breadth_symbols = sorted({
         symbol
         for exchange in BREADTH_SYMBOL_CANDIDATES.values()
+        if all(exchange.values())
         for metric_symbols in exchange.values()
         for symbol in metric_symbols
     })
@@ -707,12 +716,9 @@ def _build_market_internals_overview(
         close_frame=bounded_close,
     ) or _empty_bucket("NYSE", len(exchange_universe["nyse"]), "unavailable")
 
-    combined_adv = int(amex["advancing"] + nasdaq["advancing"] + nyse["advancing"])
-    combined_dec = int(amex["declining"] + nasdaq["declining"] + nyse["declining"])
-    combined_vol_adv = float(amex["volume_advancing"] + nasdaq["volume_advancing"] + nyse["volume_advancing"])
-    combined_vol_dec = float(amex["volume_declining"] + nasdaq["volume_declining"] + nyse["volume_declining"])
-    combined_highs = int(amex["new_highs"] + nasdaq["new_highs"] + nyse["new_highs"])
-    combined_lows = int(amex["new_lows"] + nasdaq["new_lows"] + nyse["new_lows"])
+    if nyse.get("source") == "unavailable" and not BREADTH_SYMBOL_CANDIDATES["nyse"]["volume_declining"]:
+        nyse["unavailable_reason"] = "unverified_declining_volume"
+
     total_universe = len(exchange_universe["amex"]) + len(exchange_universe["nsdq"]) + len(exchange_universe["nyse"])
 
     amex_history = {entry["date"]: entry for entry in amex.get("history", [])}
@@ -722,7 +728,7 @@ def _build_market_internals_overview(
     combined_history = []
 
     if not combined_dates:
-        logger.warning("Combined market internals history is empty — exchange date ranges do not overlap")
+        logger.warning("No shared market internals dates across all exchanges")
 
     for date_key in combined_dates:
         amx = amex_history[date_key]
@@ -740,14 +746,14 @@ def _build_market_internals_overview(
         snap = _make_snapshot(adv, dec, vol_adv, vol_dec, highs, lows, participation_pct)
         combined_history.append({"date": date_key, **snap})
 
-    composite_participation_pct = float((combined_adv + combined_dec) / max(total_universe, 1) * 100.0)
-    composite = _make_snapshot(
-        combined_adv, combined_dec,
-        combined_vol_adv, combined_vol_dec,
-        combined_highs, combined_lows,
-        composite_participation_pct,
+    # Never sum the latest rows of exchanges reporting different days.
+    aligned = bool(combined_dates) and all(
+        max(history) == combined_dates[-1] for history in (amex_history, nasdaq_history, nyse_history)
     )
-    composite["universe_size"] = total_universe
+    if aligned:
+        composite = {**combined_history[-1], "source": "combined", "universe_size": total_universe}
+    else:
+        composite = _empty_bucket("Combined", total_universe, "unavailable")
 
     payload = {
         "as_of": now.isoformat(),
@@ -765,14 +771,14 @@ def _build_market_internals_overview(
         bool(exchange.get("history"))
         for exchange in (amex, nasdaq, nyse)
     )
-    is_cacheable = exchange_history_count == 3 and bool(combined_history)
+    is_cacheable = exchange_history_count == 3 and aligned
     representative_exchange_count = sum(
         exchange.get("source") == "exchange-universe-full"
         and float(exchange.get("participation_pct") or 0.0)
         >= _MIN_REPRESENTATIVE_PARTICIPATION_PCT
         for exchange in (amex, nasdaq, nyse)
     )
-    is_representative = representative_exchange_count == 3
+    is_representative = representative_exchange_count == 3 and aligned
     payload["data_quality"] = {
         "status": "complete" if is_representative else "partial",
         "stale": False,
@@ -860,8 +866,7 @@ def _refresh_in_progress_fallback(
         + nasdaq["universe_size"]
         + nyse["universe_size"]
     )
-    composite = _make_snapshot(0, 0, 0.0, 0.0, 0, 0, 0.0)
-    composite["universe_size"] = total_universe
+    composite = _empty_bucket("Combined", total_universe, "unavailable")
     return {
         "as_of": datetime.now(timezone.utc).isoformat(),
         "composite": composite,
@@ -900,7 +905,7 @@ def _refresh_in_progress_fallback(
 def get_market_internals_overview(
     days: int = Query(90, ge=30, le=365),
 ) -> dict[str, object]:
-    cache_key = f"market-internals:overview:{days}"
+    cache_key = f"market-internals:overview:v2:{days}"
     shared_snapshot = load_response_snapshot(cache_key)
     if (
         shared_snapshot is not None

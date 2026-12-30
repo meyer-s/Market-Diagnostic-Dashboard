@@ -31,6 +31,7 @@ interface BreadthHistoryPoint {
 interface BreadthBucket {
   label: string;
   source?: string;
+  unavailable_reason?: string;
   advancing: number;
   declining: number;
   advancing_pct: number;
@@ -534,9 +535,8 @@ export default function VolumeBreadthTools() {
                 No usable exchange snapshots
               </h2>
               <p className="mt-2 text-sm leading-6 text-amber-50/90">
-                The service returned exchange-universe metadata, but every direct or full-universe
-                breadth source was unavailable. Zero placeholders are not being presented as
-                market observations.
+                No exchange has a complete, current set of breadth readings. Listing counts
+                alone cannot tell us how many stocks advanced or declined.
               </p>
               <button
                 type="button"
@@ -630,7 +630,9 @@ export default function VolumeBreadthTools() {
                     {name}
                   </h2>
                   <p className="mt-2 text-sm leading-6 text-amber-200">
-                    This exchange did not return enough fields for a reliable snapshot.
+                    {data.exchanges[key]?.unavailable_reason === "unverified_declining_volume"
+                      ? "NYSE declining volume has no verified source. The provider returned an unrelated fund."
+                      : "This exchange did not return enough fields for a reliable snapshot."}
                   </p>
                 </section>
               ),
@@ -644,20 +646,20 @@ export default function VolumeBreadthTools() {
             <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6 text-stealth-300">
               <li>Exchange universes come from Nasdaq symbol-directory files refreshed daily.</li>
               <li>
-                Each exchange computes advancing and declining names, volume, and new highs
-                versus lows for each session.
+                Each exchange needs at least 20 dates with advancing and declining stocks,
+                up and down volume, and new highs and lows. The latest date must include all
+                six readings and be at most seven days old.
               </li>
               <li>
-                Participation is the share of listed symbols with valid daily data, not a
-                measure of directional strength.
+                Participation is the number of advancing and declining stocks divided by
+                the listed universe. Unchanged stocks are excluded from the numerator.
               </li>
               <li>
-                A/D pace is advancing minus declining and indicates breadth acceleration or
-                deterioration.
+                A/D pace counts advancing stocks minus declining stocks.
               </li>
               <li>
-                Each exchange names its direct feed or proxy fallback so source quality stays
-                visible.
+                Exchange aggregates are marked partial. Missing readings in these charts are never counted
+                as zero.
               </li>
             </ol>
           </section>
