@@ -1,5 +1,6 @@
 """Isolated per-symbol Yahoo histories and serialized multi-symbol downloads."""
 
+from itertools import combinations
 from threading import Lock
 from typing import List, Optional
 
@@ -55,6 +56,16 @@ def download_batch(*, tickers: str | list[str], **kwargs) -> pd.DataFrame:
     ):
         raise YahooClientError("Yahoo batch returned unexpected ticker columns")
     return frame
+
+
+def duplicate_histories(series_map: dict[str, pd.Series]) -> set[str]:
+    """Compare observed closes by date, allowing for an updating last trade."""
+    duplicates: set[str] = set()
+    for left, right in combinations(series_map, 2):
+        pair = pd.concat([series_map[left], series_map[right]], axis=1, join="inner").tail(21)
+        if len(pair) >= 11 and pair.iloc[:-1, 0].equals(pair.iloc[:-1, 1]):
+            duplicates.update((left, right))
+    return duplicates
 
 
 class YahooClient:

@@ -13,6 +13,7 @@ from app.services import energy_index as energy
 @pytest.fixture(autouse=True)
 def isolated_cache(monkeypatch):
     monkeypatch.setattr(energy, "_CACHE", {})
+    monkeypatch.setattr(energy, "ethanol_cash", lambda today: None)
     monkeypatch.setattr(energy, "response_refresh_lock", lambda key: nullcontext())
     monkeypatch.setattr(energy, "load_response_snapshot", lambda key: None)
     monkeypatch.setattr(energy, "store_response_snapshot", lambda *args, **kwargs: None)
@@ -68,10 +69,11 @@ def _provider_rows(ticker, base, count=140, lag=0):
 
 
 def test_prices_are_validated_before_any_aggregation(monkeypatch):
+    monkeypatch.setattr(energy, "ethanol_cash", lambda today: {"price": 1.75})
     prices = {"CL=F": 77, "BZ=F": 77, "HO=F": 84, "NG=F": 3, "RB=F": 2, "ZL=F": 55}
     def fetch(self, ticker, **kwargs):
         if ticker == "EH=F":
-            return _provider_rows(ticker, 2.1, lag=30)
+            pytest.fail("Retired ethanol history must never be requested")
         rows = _provider_rows(ticker, prices[ticker])
         if ticker == "BZ=F":
             rows[-1]["value"] += 0.06
@@ -87,7 +89,9 @@ def test_prices_are_validated_before_any_aggregation(monkeypatch):
     assert {s["code"] for g in data["groups"] for s in g["components"]} == {"NG", "RB"}
     reasons = {s["code"]: s["reason"] for s in data["availability"]["missing_symbols"]}
     assert reasons["CL"] == reasons["BZ"] == "duplicate closing history"
-    assert "range" in reasons["HO"] and "old" in reasons["EH"] and "ticker" in reasons["ZL"]
+    assert "range" in reasons["HO"] and "delisted" in reasons["EH"] and "ticker" in reasons["ZL"]
+    assert data["availability"]["ethanol_cash"]["price"] == 1.75
+    assert not any("EH" in row for row in data["biofuel_comparison"])
     assert len(data["warnings"]) == 5
     assert not data["radar_history"]
     assert "HO" not in data["biofuel_comparison"][-1]

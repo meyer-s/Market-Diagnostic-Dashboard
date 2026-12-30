@@ -73,6 +73,7 @@ type EnergyOverview = {
   availability: {
     available_count: number;
     total_configured: number;
+    ethanol_cash?: { price: number; report_date: string; url: string } | null;
     missing_symbols?: Array<{ code: string; name: string; reason?: string }>;
   };
   warnings: string[];
@@ -434,10 +435,12 @@ function GroupSummaryStrip({ groups }: { groups: GroupRow[] }) {
 function FuturesTable({
   symbols,
   missing = [],
+  cash,
   groups,
   surfaceClassName = "surface-card",
 }: {
   symbols: SymbolRow[];
+  cash?: EnergyOverview["availability"]["ethanol_cash"];
   missing?: EnergyOverview["availability"]["missing_symbols"];
   groups?: GroupRow[];
   surfaceClassName?: string;
@@ -489,6 +492,13 @@ function FuturesTable({
           </tbody>
         </table>
       </DataScroller>
+      {cash && (
+        <p className="mt-3 text-xs text-stealth-300">
+          Iowa cash ethanol · $<span className="font-mono">{cash.price.toFixed(4)}</span>/gal ·{" "}
+          <a href={cash.url} target="_blank" rel="noreferrer" className="underline">USDA weekly report, {cash.report_date}</a>.
+          {" "}Plant trades for truck delivery. Excluded from the futures score.
+        </p>
+      )}
       {groups?.length ? <GroupSummaryStrip groups={groups} /> : null}
     </div>
   );
@@ -1508,7 +1518,7 @@ function EnergyMethodologyPanel() {
               { label: "Crude", weight: "40%", color: "text-orange-300", contracts: "WTI (CL), Brent (BZ)" },
               { label: "Natural Gas", weight: "25%", color: "text-sky-300", contracts: "Henry Hub (NG)" },
               { label: "Refined", weight: "20%", color: "text-amber-300", contracts: "RBOB (RB), Heating Oil (HO)" },
-              { label: "Biofuels", weight: "15%", color: "text-emerald-300", contracts: "Ethanol (EH), Soybean Oil (ZL)" },
+              { label: "Biofuels", weight: "15%", color: "text-emerald-300", contracts: "Soybean Oil (ZL) · EH retired" },
             ].map((g) => (
               <div key={g.label} className="bg-stealth-900/50 rounded p-2 text-xs">
                 <div className={`font-semibold ${g.color}`}>{g.label} — {g.weight}</div>
@@ -1567,12 +1577,12 @@ function EnergyMethodologyPanel() {
 
         <Section id="biofuels" title="Biofuels Coverage">
           <p>
-            Biofuels form a 15% weight group. Two contracts are included:
+            Biofuels carry a 15% weight. Soybean oil is the only active input while ethanol futures are unavailable.
           </p>
           <div className="grid grid-cols-2 gap-2 mt-1">
             <div className="bg-stealth-900/50 rounded p-2 text-xs">
               <div className="text-emerald-300 font-semibold">Ethanol (EH=F)</div>
-              <div className="text-stealth-400 mt-0.5">CME corn-derived ethanol futures. Excluded when recent prices are unavailable.</div>
+              <div className="text-stealth-400 mt-0.5">CBOT delisted EH in April 2025. The weekly USDA cash price is shown separately when available.</div>
             </div>
             <div className="bg-stealth-900/50 rounded p-2 text-xs">
               <div className="text-sky-300 font-semibold">Soybean Oil (ZL=F)</div>
@@ -1599,7 +1609,7 @@ function EnergyMethodologyPanel() {
 
         <Section id="sources" title="Data Sources">
           <ul className="space-y-1.5 text-xs">
-            <li><span className="text-stealth-200 font-medium">Yahoo Finance:</span> All futures (CL, BZ, NG, RB, HO, EH=F, ZL=F) and ETFs (XLE, ICLN, TAN, FAN, PHO)</li>
+            <li><span className="text-stealth-200 font-medium">Yahoo Finance:</span> Futures (CL, BZ, NG, RB, HO, ZL) and ETFs (XLE, ICLN, TAN, FAN, PHO)</li>
             <li><span className="text-stealth-200 font-medium">FRED (St. Louis Fed):</span> Conventional regular gasoline, retail diesel, WTI spot, natural gas spot, crude oil inventories</li>
             <li><span className="text-stealth-200 font-medium">EIA v2 API:</span> Annual electric power generation by fuel type</li>
           </ul>
@@ -1845,7 +1855,7 @@ export default function EnergyIndex() {
           />
         </div>
 
-        <FuturesTable symbols={overview.symbols} missing={overview.availability.missing_symbols} groups={overview.groups} surfaceClassName="surface-card-strong" />
+        <FuturesTable symbols={overview.symbols} missing={overview.availability.missing_symbols} cash={overview.availability.ethanol_cash} groups={overview.groups} surfaceClassName="surface-card-strong" />
       </section>
 
       {hasSupplyPricePanel && prices && (

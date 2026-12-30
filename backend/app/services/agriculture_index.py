@@ -18,7 +18,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from app.services.ingestion.yahoo_client import YahooClient, YahooClientError
+from app.services.commodity_reports import dated_contract, wheat_history
+from app.services.ingestion.yahoo_client import YahooClient, YahooClientError, duplicate_histories
 
 
 LOOKBACK_WINDOWS = (5, 20, 60, 120)
@@ -55,7 +56,7 @@ AGRICULTURE_SYMBOLS: Tuple[AgricultureSymbol, ...] = (
     AgricultureSymbol("ZC", "Corn", "grains_oilseeds", ("ZC=F",)),
     AgricultureSymbol("ZW", "Chicago Wheat", "grains_oilseeds", ("ZW=F",)),
     AgricultureSymbol("KE", "KC Hard Red Winter Wheat", "grains_oilseeds", ("KE=F", "KW=F")),
-    AgricultureSymbol("MW", "Minneapolis Spring Wheat", "grains_oilseeds", ("MWE=F", "MW=F")),
+    AgricultureSymbol("MW", "Minneapolis Spring Wheat", "grains_oilseeds", ()),
     AgricultureSymbol("ZL", "Soybean Oil", "grains_oilseeds", ("ZL=F",)),
     AgricultureSymbol("ZM", "Soybean Meal", "grains_oilseeds", ("ZM=F",)),
     AgricultureSymbol("ZO", "Oats", "grains_oilseeds", ("ZO=F",)),
@@ -66,13 +67,13 @@ AGRICULTURE_SYMBOLS: Tuple[AgricultureSymbol, ...] = (
     AgricultureSymbol("DC", "Class III Milk", "dairy", ("DC=F",)),
     AgricultureSymbol("DAIRY_CLASS_IV", "Class IV Milk", "dairy", ("GDK=F",)),
     AgricultureSymbol("LBR", "Lumber", "lumber", ("LBR=F",)),
-    AgricultureSymbol("SYP", "Southern Yellow Pine", "lumber", ("SYP",)),
+    AgricultureSymbol("SYP", "Southern Yellow Pine", "lumber", ("SYP=F",)),
     AgricultureSymbol("KC", "Coffee", "softs", ("KC=F",)),
     AgricultureSymbol("CC", "Cocoa", "softs", ("CC=F",)),
     AgricultureSymbol("SB", "Sugar", "softs", ("SB=F",)),
     AgricultureSymbol("CT", "Cotton", "softs", ("CT=F",)),
     AgricultureSymbol("OJ", "Orange Juice", "softs", ("OJ=F",)),
-    AgricultureSymbol("RS", "Canola", "softs", ("RS=F",)),
+    AgricultureSymbol("RS", "Canola", "softs", ()),
     AgricultureSymbol("FERT_N", "Nitrogen Proxy (CF Industries)", "fertilizer_inputs", ("CF",)),
     AgricultureSymbol("FERT_P", "Phosphate Proxy (Mosaic)", "fertilizer_inputs", ("MOS",)),
     AgricultureSymbol("FERT_K", "Potash Proxy (Nutrien)", "fertilizer_inputs", ("NTR",)),
@@ -125,64 +126,69 @@ def _series_from_rows(rows: List[Dict[str, Any]]) -> pd.Series:
     return pd.Series(frame["value"].values, index=frame["date"]).astype(float)
 
 
+class AgricultureUnavailable(RuntimeError):
+    pass
+
+
 def fetch_agriculture_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dict[str, Any]], List[Dict[str, Any]]]:
     client = YahooClient()
     start = (datetime.utcnow() - timedelta(days=days + 260)).strftime("%Y-%m-%d")
     end = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%d")
 
-    resolved: Dict[str, pd.Series] = {}
-    availability: List[Dict[str, Any]] = []
-    missing: List[Dict[str, Any]] = []
-
+    today = datetime.utcnow().date()
+    candidates, details, reasons = {}, {}, {}
     for instrument in AGRICULTURE_SYMBOLS:
-        chosen_ticker: Optional[str] = None
-        chosen_series = pd.Series(dtype="float64")
-
-        for ticker in instrument.tickers:
+        code = instrument.code
+        tickers = instrument.tickers
+        if code in ("MW", "CC"):
+            tickers = (dated_contract(code, today),) + tickers
+        info = {"code": code, "name": instrument.name, "group": instrument.group,
+                "attempted_tickers": list(tickers)}
+        details[code] = info
+        # RS=F resolves to NYMEX, not the ICE Futures US canola contract.
+        reasons[code] = ("No verified ICE canola feed" if code == "RS" else
+                         "No usable daily history from the provider")
+        for ticker in tickers:
             try:
-                rows = client.fetch_series(ticker=ticker, start_date=start, end_date=end, interval="1d")
+                rows = (wheat_history(today) if code == "MW" else
+                        client.fetch_series(ticker=ticker, start_date=start, end_date=end, interval="1d"))
+                if any(row.get("ticker") != ticker for row in rows):
+                    reasons[code] = "Wrong contract in price history"
+                    continue
                 series = _series_from_rows(rows)
-                if len(series) >= 30:
-                    chosen_ticker = ticker
-                    chosen_series = series
-                    break
-            except YahooClientError:
+            except (YahooClientError, TypeError, KeyError, ValueError, OSError):
                 continue
-            except Exception:
+            info["points"] = len(series)
+            if len(series) < 30:
+                reasons[code] = "Fewer than 30 daily prices"
                 continue
+            candidates[code] = series
+            age = (today - series.index[-1].date()).days
+            if not 0 <= age <= 7:
+                reasons[code] = "Future session date" if age < 0 else "Last price over 7 days old"
+            elif not (np.isfinite(series) & (series > 0)).all():
+                reasons[code] = "Invalid daily price"
+            elif (series.index[-1] - series.index[-30]).days > 60:
+                reasons[code] = "Fewer than 30 recent daily prices"
+            else:
+                info.update(ticker=ticker, last_close_date=series.index[-1].date().isoformat(),
+                            current_price=round(float(series.iloc[-1]), 4),
+                            source="MIAX daily settlement" if code == "MW" else "Yahoo Finance")
+                del reasons[code]
+                break
 
-        if chosen_ticker is None:
-            missing.append(
-                {
-                    "code": instrument.code,
-                    "name": instrument.name,
-                    "group": instrument.group,
-                    "attempted_tickers": list(instrument.tickers),
-                }
-            )
-            availability.append(
-                {
-                    "code": instrument.code,
-                    "name": instrument.name,
-                    "group": instrument.group,
-                    "status": "missing",
-                    "ticker": None,
-                    "points": 0,
-                }
-            )
-            continue
-
-        resolved[instrument.code] = chosen_series
-        availability.append(
-            {
-                "code": instrument.code,
-                "name": instrument.name,
-                "group": instrument.group,
-                "status": "ok",
-                "ticker": chosen_ticker,
-                "points": int(len(chosen_series)),
-            }
-        )
+    for code in duplicate_histories(candidates):
+        reasons[code] = "Duplicate closing history"
+    resolved = {code: series for code, series in candidates.items() if code not in reasons}
+    missing, availability = [], []
+    for code, info in details.items():
+        if code in reasons:
+            info = {key: info[key] for key in ("code", "name", "group", "attempted_tickers")}
+            info.update(reason=reasons[code], status="missing", ticker=None, points=0)
+            missing.append(info)
+        else:
+            info["status"] = "ok"
+        availability.append(info)
 
     return resolved, availability, missing
 
@@ -911,6 +917,9 @@ def calculate_composite_index(days: int = 365) -> Dict[str, Any]:
             return cached["payload"]
 
     series_map, availability, missing_symbols = fetch_agriculture_data(days)
+
+    if not series_map:
+        raise AgricultureUnavailable("No usable agriculture prices")
 
     symbol_data: Dict[str, Dict[str, Any]] = {}
     for instrument in AGRICULTURE_SYMBOLS:

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from itertools import combinations
 from math import tanh
 from statistics import mean
 from threading import Lock
@@ -21,6 +20,7 @@ import pandas as pd
 import requests
 
 from app.core.config import settings
+from app.services.commodity_reports import ethanol_cash
 from app.services.endpoint_response_cache import (
     load_response_snapshot,
     response_refresh_lock,
@@ -28,7 +28,7 @@ from app.services.endpoint_response_cache import (
 )
 from app.services.ingestion.fred_client import FredClient, FredClientError
 from app.services.ingestion.retry import ProviderRequestError, retry_sync
-from app.services.ingestion.yahoo_client import YahooClient, YahooClientError
+from app.services.ingestion.yahoo_client import YahooClient, YahooClientError, duplicate_histories
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ ENERGY_FUTURES: Tuple[EnergySymbol, ...] = (
     EnergySymbol("NG", "Natural Gas",     "nat_gas", ("NG=F",),  "$/MMBtu"),
     EnergySymbol("HO", "Heating Oil",     "refined", ("HO=F",),  "$/gal"),
     EnergySymbol("RB", "RBOB Gasoline",   "refined", ("RB=F",),  "$/gal"),
-    EnergySymbol("EH", "Ethanol",         "biofuels", ("EH=F",), "$/gal"),
+    EnergySymbol("EH", "Ethanol",         "biofuels", (), "$/gal"),
     EnergySymbol("ZL", "Soybean Oil",     "biofuels", ("ZL=F",), "c/lb"),
 )
 
@@ -270,16 +270,6 @@ _PRICE_BOUNDS = {
 }
 
 
-def _duplicate_histories(series_map: Dict[str, pd.Series]) -> set[str]:
-    """Compare observed closes by date, allowing for an updating last trade."""
-    duplicates: set[str] = set()
-    for left, right in combinations(series_map, 2):
-        pair = pd.concat([series_map[left], series_map[right]], axis=1, join="inner").tail(21)
-        if len(pair) >= 11 and pair.iloc[:-1, 0].equals(pair.iloc[:-1, 1]):
-            duplicates.update((left, right))
-    return duplicates
-
-
 def fetch_energy_futures_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dict], List[Dict]]:
     client = YahooClient()
     now = datetime.utcnow()
@@ -292,6 +282,9 @@ def fetch_energy_futures_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dic
     for instrument in ENERGY_FUTURES:
         code = instrument.code
         reasons[code] = "no usable provider history"
+        if code == "EH":
+            reasons[code] = "CBOT delisted EH in April 2025. No daily replacement in the score."
+            continue
         for ticker in instrument.tickers:
             try:
                 rows = client.fetch_series(ticker=ticker, start_date=start, end_date=end, interval="1d")
@@ -324,7 +317,7 @@ def fetch_energy_futures_data(days: int) -> Tuple[Dict[str, pd.Series], List[Dic
                 break
 
     # Do this before filtering by unit. Either side of a copied pair can be wrong.
-    for code in _duplicate_histories(candidates):
+    for code in duplicate_histories(candidates):
         reasons[code] = "duplicate closing history"
 
     resolved: Dict[str, pd.Series] = {}
@@ -823,7 +816,7 @@ def _regime_summary(
 # Main composite calculation
 # ---------------------------------------------------------------------------
 
-_SNAPSHOT_KEY = "energy-quotes:v1"
+_SNAPSHOT_KEY = "energy-quotes:v2"
 
 
 def _pack_series(series_map: Dict[str, pd.Series]) -> Dict[str, Any]:
@@ -860,11 +853,12 @@ def _refresh_quotes(window: int) -> None:
                 "ttl": _CACHE_TTL_SECONDS if futures[0] else 60,
                 "futures": _pack_series(futures[0]), "availability": futures[1], "missing": futures[2],
                 "alt": _pack_series(alt), "prices": prices,
+                "ethanol_cash": ethanol_cash(stamp.date()),
             }
             store_response_snapshot(key, data, cached_at=stamp)
         _CACHE.update(
             timestamp=stamp, ttl=data["ttl"], window=window,
-            futures=futures, alt=alt, prices=prices, views={},
+            futures=futures, alt=alt, prices=prices, views={}, cash=data.get("ethanol_cash"),
         )
 
 
@@ -883,6 +877,7 @@ def calculate_energy_index(days: int = 365) -> Dict[str, Any]:
         cutoff = (stamp - timedelta(days=days + 30)).date().isoformat()
         prices = {key: [row for row in rows if row["date"] >= cutoff] for key, rows in _CACHE["prices"].items()}
         data = _build_energy_view(days, stamp, series_map, availability, missing, _CACHE["alt"], prices)
+        data["availability"]["ethanol_cash"] = _CACHE["cash"]
         # Bound the number of arbitrary query windows retained in memory.
         if days in (90, 180, 365, 1095):
             views[days] = data
@@ -914,7 +909,7 @@ def _build_energy_view(
             "name": instrument.name,
             "group": instrument.group,
             "unit": instrument.unit,
-            "ticker": instrument.tickers[0],
+            "ticker": instrument.tickers[0] if instrument.tickers else None,
             "last_close_date": str(series.index[-1].date()),
             "current_price": round(current, 4) if current is not None else None,
             "changes": {k: round(v, 2) if v is not None else None for k, v in changes.items()},

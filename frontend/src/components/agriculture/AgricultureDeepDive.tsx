@@ -59,7 +59,8 @@ export type AgricultureDeepDiveData = {
     spread_20d?: number | null;
   }>;
   availability: {
-    missing_symbols: Array<{ code: string; name: string; group: string; attempted_tickers: string[] }>;
+    symbols?: Array<{ code: string; name: string; ticker: string | null; last_close_date?: string; source?: string; points: number }>;
+    missing_symbols: Array<{ code: string; name: string; group: string; attempted_tickers: string[]; reason?: string }>;
     missing_macro_series: string[];
     available_group_count: number;
     total_configured_symbols: number;
@@ -530,8 +531,22 @@ export default function AgricultureDeepDive({ data }: { data: AgricultureDeepDiv
                     <div><dt className="text-xs font-semibold text-stealth-400">Coverage gaps</dt><dd className="mt-1 text-lg font-semibold tabular-nums text-white">{data.availability.missing_symbols.length + data.availability.missing_macro_series.length}</dd></div>
                   </dl>
                   {data.availability.missing_symbols.length ? (
-                    <div className="mt-5"><h3 className="text-sm font-semibold text-white">Missing contracts</h3><ul className="mt-2 space-y-1 text-sm text-stealth-300">{data.availability.missing_symbols.map((item) => <li key={item.code}>{item.name} ({item.code}) · attempted {item.attempted_tickers.join(", ")}</li>)}</ul></div>
+                    <div className="mt-5"><h3 className="text-sm font-semibold text-white">Missing contracts</h3><ul className="mt-2 space-y-1 text-sm text-stealth-300">{data.availability.missing_symbols.map((item) => <li key={item.code}>{item.name} ({item.code}) · {item.reason ?? "No daily history"}{item.attempted_tickers.length > 0 && " · " + item.attempted_tickers.join(", ")}</li>)}</ul></div>
                   ) : null}
+                  {data.availability.symbols?.some(item => item.last_close_date) && (
+                    <div className="mt-5">
+                      <h3 className="text-sm font-semibold text-white">Prices used</h3>
+                      <p className="mt-1 text-xs text-stealth-400">Dated wheat and cocoa contracts roll one month before delivery. Each lookback uses one delivery month.</p>
+                      <ul className="mt-2 divide-y divide-stealth-800 text-xs text-stealth-300">
+                        {data.availability.symbols.filter(item => item.last_close_date).map(item => (
+                          <li key={item.code} className="flex flex-wrap justify-between gap-x-3 py-1.5">
+                            <span>{item.name} · {item.ticker}</span>
+                            <span>{item.source} · {item.last_close_date} · {item.points} prices</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   {data.availability.missing_macro_series.length ? (
                     <div className="mt-5"><h3 className="text-sm font-semibold text-white">Missing macro inputs</h3><ul className="mt-2 space-y-1 text-sm text-stealth-300">{data.availability.missing_macro_series.map((item) => <li key={item}>{formatGroupCode(item)}</li>)}</ul></div>
                   ) : null}
