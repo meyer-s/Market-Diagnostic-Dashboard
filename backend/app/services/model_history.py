@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 from app.models.indicator import Indicator
 from app.models.indicator_value import IndicatorValue
+from app.services.close_review import CloseReview
 from app.services.indicator_specs import iter_indicator_specs
 from app.services.system_overview_inputs import incomplete_page_inputs
 from app.utils.system_scoring import compute_weighted_composite
@@ -49,6 +50,7 @@ def model_history(db, days):
 
     # Calculate composite score for each date
     history = []
+    review = CloseReview(db)
     start_date = cutoff.date()
     end_date = datetime.utcnow().date()
     current_date = start_date
@@ -119,6 +121,7 @@ def model_history(db, days):
                 "contributions": contributions,
                 "input_states": {indicator_map[key].code: val.state for key, val in last_seen.items()
                                  if key in indicator_map and val.score is not None},
+                "close_review": review.concerns(indicators, last_seen),
                 "confidence": composite_result["confidence"],
                 "coverage_ratio": composite_result["coverage_ratio"],
                 "core_coverage_ratio": composite_result["core_coverage_ratio"],

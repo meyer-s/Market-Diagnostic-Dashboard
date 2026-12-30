@@ -24,7 +24,15 @@ git rev-parse 'origin/codex/market-feed-integrity-20261230^{tree}'
 - Check the dollar ratio against the [H.10 publication schedule](https://www.federalreserve.gov/releases/h10/). The money proxy uses [US weekly M2](https://fred.stlouisfed.org/series/WM2NS) and [OECD M3](https://www.oecd.org/en/data/indicators/broad-money-m3.html) for EA20, Japan and the UK. It compares the latest complete month to the same month a year earlier at fixed approximate exchange rates. The age limit is 62 days after month end.
 - Verify Fed Rate Path stays out of navigation until there are completed observations. The GLD summary describes the most recent chain check for up to 15 minutes. Verify that missing quote times cannot support a usable pricing indication.
 
+## Daily close comparisons
+
+- Compare prior sessions only, using the next scheduled import in New York time. A same-day reading stays pending until the next day. A missed check may leave an observation unchecked. Check the reference coverage after a holiday or outage.
+- Use [Cboe daily data](https://www.cboe.com/tradable-products/vix/vix-historical-data) for VIX. For SPY, replay the gap from its 50-day exponential moving average with at least 300 consecutive adjusted closes. For Breadth, compare only the RSP/SPY ratio to both closing and dividend-adjusted prices. Earlier adjustment history through March 19, 2026 is ambiguous and remains unchecked.
+- Tolerances are 0.005 index points for VIX, 0.005 percentage points for the SPY gap and 0.000005 for the ratio. Daily comparisons do not verify sector participation, scores or the timing of an earlier observation. Keep the stored model history intact. Confirm the dashboard carries notices forward with the observation and marks affected weekly flips unconfirmed.
+
 ## Commodity and GLD verification
+
+The [IBKR paper gateway connection](issues/deferred-ibkr-paper-gateway.md) is a deferred project. Skip live gateway checks until work resumes.
 
 - Check that Agriculture uses returns per market before averaging within sectors. Changing a quote from dollars to cents or starting a new price history must not cause a return. No historical model rows should be replaced.
 - Verify March, May, July, September and December delivery codes for [spring wheat](https://www.miaxglobal.com/markets/futures/miax-futures/daily-reports) and [cocoa](https://www.ice.com/products/7/Cocoa-Futures). The calculator rolls at the start of the prior month and recomputes each lookback from the chosen contract. It does not join the price levels of two deliveries. A first installation may warm the wheat cache once from a scheduler shell with the command below. Routine refreshes fetch up to four absent settlement files per hour.

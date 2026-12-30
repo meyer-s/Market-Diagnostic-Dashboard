@@ -32,7 +32,7 @@ const labels: Record<string, string> = {
 
 export const inputLabel = (code: string) => labels[code] ?? code.replace(/_/g, " ");
 
-export type ModelDay = DailyScore & Pick<SystemStatus, "contributions" | "input_states" | "stale_codes" | "missing_codes">;
+export type ModelDay = DailyScore & Pick<SystemStatus, "contributions" | "input_states" | "stale_codes" | "missing_codes" | "close_review">;
 export type Overview = { current: SystemStatus; history: ModelDay[] };
 
 export function weeklyDrivers({ current, history }: Overview) {
@@ -40,6 +40,9 @@ export function weeklyDrivers({ current, history }: Overview) {
   const prior = change && history.find(day => day.timestamp?.startsWith(change.start));
   const uncertain = new Set([...(current.missing_codes ?? []), ...(current.stale_codes ?? []),
     ...(current.partial_codes ?? []), ...(prior?.missing_codes ?? []), ...(prior?.stale_codes ?? [])]);
+  const reviews = [current.close_review, prior?.close_review].flatMap(item => Object.entries(item ?? {}));
+  for (const [code, status] of reviews) if (status !== "pending") uncertain.add(code);
+  const unconfirmed = new Set([...uncertain, ...reviews.map(([code]) => code)]);
   const states = current.input_states ?? {};
   const codes = Object.keys(states);
   const compare = prior?.contributions && current.contributions && prior.input_states;
@@ -52,12 +55,12 @@ export function weeklyDrivers({ current, history }: Overview) {
   }).sort((a, b) => Math.abs(b.points) - Math.abs(a.points)).slice(0, 3);
   const flips = !compare ? [] : codes.flatMap(code => {
     const before = prior.input_states?.[code];
-    return !before || before === states[code] ? [] : [{ code, state: states[code], unconfirmed: uncertain.has(code) }];
+    return !before || before === states[code] ? [] : [{ code, state: states[code], unconfirmed: unconfirmed.has(code) }];
   });
   const risk = codes.filter(code => states[code] === "RED").sort((a, b) =>
     (current.weights_used?.[b] ?? 0) - (current.weights_used?.[a] ?? 0));
   const watch = [...new Set([...uncertain, ...flips.filter(f => f.state === "RED").map(f => f.code), ...risk])].slice(0, 3);
-  return { change, movers, flips, watch, comparable: Boolean(compare) };
+  return { change, movers, flips, watch, priorReview: prior?.close_review, comparable: Boolean(compare) };
 }
 
 export function contribution(model: SystemStatus | undefined, code: string) {

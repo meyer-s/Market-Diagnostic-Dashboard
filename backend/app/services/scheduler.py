@@ -59,6 +59,12 @@ async def scheduled_etl_job():
                 f"{error_count} errors. System state: {status['system_state']}"
             )
             
+            try:
+                from app.services.close_review import refresh_close_review
+                await asyncio.to_thread(refresh_close_review)
+            except Exception as exc:
+                logger.warning("Daily close review unavailable (%s)", type(exc).__name__)
+
             # --- AAS Data Ingestion ---
             logger.info("📊 Ingesting AAS data (crypto & macro)...")
             try:

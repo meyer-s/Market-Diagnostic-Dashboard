@@ -6,6 +6,7 @@ import pandas as pd
 
 from app.models.indicator import Indicator
 from app.models.indicator_value import IndicatorValue
+from app.services.close_review import CloseReview, TOLERANCE
 from app.services.indicator_metadata import get_indicator_metadata, normalize_indicator_code
 from app.utils.db_helpers import get_db_session
 from app.utils.response_helpers import (
@@ -144,7 +145,10 @@ def get_indicator_detail(code: str):
 
         metadata = get_indicator_metadata(canonical_code)
         
-        return format_indicator_detail(ind, latest, metadata)
+        detail = format_indicator_detail(ind, latest, metadata)
+        if canonical_code in TOLERANCE and latest is not None:
+            detail["latest"]["close_review"] = CloseReview(db).status(canonical_code, latest)
+        return detail
 
 
 @router.get("/indicators/{code}/history")
@@ -176,7 +180,12 @@ def get_indicator_history(code: str, days: int = Query(365, ge=1, le=1095)):
             .all()
         )
 
-        return format_indicator_history(values)
+        history = format_indicator_history(values)
+        if canonical_code in TOLERANCE:
+            review = CloseReview(db)
+            for point, value in zip(history, values):
+                point["close_review"] = review.status(canonical_code, value)
+        return history
 
 
 

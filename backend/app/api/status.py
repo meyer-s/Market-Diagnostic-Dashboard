@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from app.services.close_review import CloseReview
 from app.services.model_history import model_history
 from app.services.system_overview_inputs import incomplete_page_inputs
 
@@ -93,6 +94,7 @@ def get_system_status():
             "stale_codes": composite_result["stale_codes"],
             "weights_used": composite_result["weights_used"],
             "partial_codes": partial,
+            "close_review": CloseReview(db).concerns(indicators, latest),
             "observations": {code: stamp.isoformat() + "Z" for code, stamp in timestamps_by_code.items()},
             "input_states": {ind.code: latest[ind.id].state for ind in indicators if ind.code in scores_by_code},
             "contributions": {code: round(scores_by_code[code] * weight, 2)

@@ -17,7 +17,10 @@ export interface IndicatorStatus {
   timestamp: string | null;
 }
 
+export type CloseReview = "matched" | "differs" | "pending" | "unchecked";
+
 export interface SystemStatus {
+  close_review?: Record<string, Exclude<CloseReview, "matched">>;
   state: string;
   composite_score: number | null;
   red_count: number;
@@ -41,6 +44,7 @@ export interface SystemStatus {
 }
 
 export interface IndicatorHistoryPoint {
+  close_review?: CloseReview;
   timestamp: string;
   raw_value: number;
   score: number;

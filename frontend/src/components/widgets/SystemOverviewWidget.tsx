@@ -408,9 +408,12 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
                     labelStyle={{ color: "#a4a4b0", fontSize: 12 }}
                     itemStyle={{ color: "#ffffff", fontSize: 12 }}
                     formatter={(value: number) => [value.toFixed(1), "Daily score"]}
-                    labelFormatter={(label: string | number) =>
-                      new Date(label).toLocaleDateString(undefined, { timeZone: "UTC" })
-                    }
+                    labelFormatter={(label: string | number, entries) => {
+                      const day = entries[0]?.payload as SystemHistoryPoint | undefined;
+                      const notice = Object.entries(day?.close_review ?? {}).map(([code, check]) =>
+                        inputLabel(code) + " " + (check === "differs" ? "differs from replay" : check));
+                      return [new Date(label).toLocaleDateString(undefined, { timeZone: "UTC" }), ...notice].join(" · ");
+                    }}
                   />
                   <ReferenceLine
                     yAxisId="score"

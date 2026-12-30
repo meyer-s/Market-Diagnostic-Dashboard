@@ -6,10 +6,20 @@ function signed(value: number, precision = 1) {
 
 export default function WeeklyDrivers({ report }: { report: Overview }) {
   const { current } = report;
-  const { change, movers, flips, watch, comparable } = weeklyDrivers(report);
+  const { change, movers, flips, watch, comparable, priorReview } = weeklyDrivers(report);
+  const reviewNotes = (review: typeof current.close_review, prefix: string) => {
+    const entries = Object.entries(review ?? {});
+    return (["differs", "pending", "unchecked"] as const).flatMap(status => {
+      const inputs = entries.filter(([, value]) => value === status).map(([code]) => inputLabel(code));
+      const label = { differs: "differs from close replay", pending: "close check pending", unchecked: "close unchecked" }[status];
+      return inputs.length ? [prefix + inputs.join(", ") + " (" + label + ")"] : [];
+    });
+  };
   const concerns = [
     ...(current.missing_codes ?? []).map(code => `${inputLabel(code)} missing`),
     ...(current.stale_codes ?? []).map(code => `${inputLabel(code)} overdue or unverified`),
+    ...reviewNotes(current.close_review, ""),
+    ...reviewNotes(priorReview, "Week ago · "),
     ...(current.partial_codes ?? []).map(code => `${inputLabel(code)} partial`),
   ];
   return (

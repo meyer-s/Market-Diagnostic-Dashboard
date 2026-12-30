@@ -36,6 +36,13 @@ it("ranks actual point changes, excludes unmatched rows and flags a partial flip
   expect(result.movers.map(m => m.points)).toEqual([3, -2, 1]);
   expect(result.flips.map(f => f.unconfirmed)).toEqual([false, true]);
   expect(result.watch).toEqual(["ENERGY_STABILITY"]);
+  const pending = weeklyDrivers({ current: { ...current, close_review: { VIX: "pending" } }, history });
+  expect(pending.flips[0].unconfirmed).toBe(true);
+  expect(pending.watch).toEqual(["ENERGY_STABILITY"]);
+  const disputed = weeklyDrivers({ current, history: [{ ...history[0], close_review: { VIX: "differs" } }] });
+  expect(disputed.flips[0].unconfirmed).toBe(true);
+  expect(disputed.watch).toContain("VIX");
+  expect(disputed.change).toEqual(result.change);
   expect(contribution(current, "ENERGY_STABILITY")).toBe("3.9% weight · 1.00 pts");
   expect(weeklyDrivers({ current, history: [] }).comparable).toBe(false);
 });

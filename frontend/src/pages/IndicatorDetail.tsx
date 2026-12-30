@@ -3,6 +3,7 @@ import React from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useApi } from "../hooks/useApi";
 import { IndicatorHistoryPoint } from "../types";
+import { CloseReviewNote, reviewLabel } from "../features/indicatorDetail/CloseReviewNote";
 import StateSparkline from "../components/widgets/StateSparkline";
 import { ComponentChart } from "../components/widgets/ComponentChart";
 import BondStressAttributionChart from "../components/bonds/BondStressAttributionChart";
@@ -41,6 +42,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
   ReferenceLine,
+  ReferenceDot,
   Legend,
 } from "recharts";
 
@@ -60,6 +62,7 @@ interface IndicatorDetailResponse {
   latest?: {
     timestamp: string;
     raw_value: number;
+    close_review?: IndicatorHistoryPoint["close_review"];
     normalized_value: number;
     score: number;
     state: "GREEN" | "YELLOW" | "RED";
@@ -689,6 +692,12 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
     "SECTOR_REGIME_ALIGNMENT",
   ]);
   const showGenericStabilityHistory = !indicatorsWithDedicatedFinalHistory.has(apiCode);
+  const historyEnd = new Date();
+  historyEnd.setUTCHours(23, 59, 59, 999);
+  const historyStart = new Date(historyEnd);
+  historyStart.setUTCDate(historyEnd.getUTCDate() - chartRange.days);
+  historyStart.setUTCHours(0, 0, 0, 0);
+  const visibleHistory = showGenericStabilityHistory ? observationHistory(history ?? [], historyStart.getTime()) : [];
 
   const stateColor = {
     GREEN: "state-badge state-badge-green",
@@ -2719,15 +2728,12 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
               </div>
             </div>
           )}
+          <CloseReviewNote code={apiCode} latest={meta?.latest?.close_review} points={visibleHistory} />
           <div className="h-80">
-            {history && history.length > 0 ? (() => {
-              const today = new Date();
-              today.setHours(23, 59, 59, 999);
-              const daysBack = new Date(today);
-              daysBack.setDate(today.getDate() - chartRange.days);
-              daysBack.setHours(0, 0, 0, 0);
-              
-              const baseData = observationHistory(history, daysBack.getTime());
+            {visibleHistory.length > 0 ? (() => {
+              const today = historyEnd;
+              const daysBack = historyStart;
+              const baseData = visibleHistory;
 
               const publicSectorMap = new Map(
                 (muniSubsystem?.composite_history || [])
@@ -2784,12 +2790,13 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                     }}
                     labelStyle={{ color: CHART_NEUTRAL.label, marginBottom: "8px" }}
                     itemStyle={{ color: CHART_NEUTRAL.text }}
-                      formatter={(value, name) => {
+                      formatter={(value, name, entry) => {
                         const score = Number(value);
-                        const state = score < 30 ? "RED" : score < 60 ? "YELLOW" : "GREEN";
+                        const point = entry.payload as IndicatorHistoryPoint;
                         return [
                           <span key="value">
-                            {score.toFixed(0)} <span className="text-stealth-400">({state})</span>
+                            {score.toFixed(0)} {point.state && <span className="text-stealth-400">({point.state})</span>}
+                            {point.close_review && <span className="block text-xs">{reviewLabel[point.close_review]}</span>}
                           </span>,
                           (name as string) || "Score"
                         ];
@@ -2813,6 +2820,10 @@ export default function IndicatorDetail({ forcedCode }: IndicatorDetailProps) {
                     animationEasing={CHART_ANIMATION.easing}
                     connectNulls
                   />
+                  {chartData.filter(point => point.close_review === "differs").map(point => (
+                    <ReferenceDot key={point.timestamp} x={point.timestampNum} y={point.score}
+                      r={3} fill="#fbbf24" stroke="#18181b" />
+                  ))}
                   {apiCode === "BOND_MARKET_STABILITY" && (
                     <Line
                       type="monotone"
