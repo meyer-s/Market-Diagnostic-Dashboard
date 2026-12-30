@@ -37,3 +37,21 @@ it("separates headwinds from support and excludes missing and stale inputs", () 
   expect(result.supporting[0]).toContain("GLD ounces");
   expect(result.absent).toEqual(["10-year real yield", "Gold range"]);
 });
+
+it("labels Yahoo retrieval separately when the closing feed is unavailable", () => {
+  api.mockReturnValue({ data: { status: "unusable", source: "yahoo_option_chain", checked_at: new Date().toISOString(),
+    retrieved_at: "2026-12-30T17:00:00Z", missing_time: true, closing_quote_issue: "gateway_unavailable" } });
+  render(<GoldOptionsCheck />);
+  const text = screen.getByRole("status").textContent;
+  expect(text).toContain("Unavailable for pricing");
+  expect(text).toContain("IBKR was unavailable");
+  expect(text).toContain("Yahoo retrieved Dec 30, 12:00:00 PM ET");
+  expect(text).not.toContain("Oldest contributing");
+});
+
+it("identifies the dated close and oldest quote when timing passes", () => {
+  api.mockReturnValue({ data: { status: "usable", source: "ibkr_historical_bid_ask_option_chain",
+    session: "2026-12-24", checked_at: new Date().toISOString(), observed_at: "2026-12-24T17:59:00Z" } });
+  render(<GoldOptionsCheck />);
+  expect(screen.getByRole("status").textContent).toContain("Oldest contributing bid/ask Dec 24, 12:59:00 PM ET");
+});

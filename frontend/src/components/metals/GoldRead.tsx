@@ -26,7 +26,24 @@ export function GoldPin() {
   );
 }
 
-type QuoteCheck = { status: "unknown" | "unusable" | "usable"; checked_at?: string; missing_time?: boolean; fallback?: boolean };
+type QuoteCheck = {
+  status: "unknown" | "unusable" | "usable";
+  checked_at?: string;
+  observed_at?: string | null;
+  retrieved_at?: string | null;
+  session?: string | null;
+  source?: string | null;
+  missing_time?: boolean;
+  fallback?: boolean;
+  closing_quote_issue?: string | null;
+  risk_free_rate?: number | null;
+};
+
+function easternTime(stamp: string) {
+  return new Date(stamp).toLocaleString("en-US", {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", timeZone: "America/New_York",
+  }) + " ET";
+}
 
 export function GoldOptionsCheck() {
   const { data, refetch } = useApi<QuoteCheck>("/stocks/GLD/options-quality");
@@ -34,16 +51,26 @@ export function GoldOptionsCheck() {
     const timer = window.setInterval(() => { if (!document.hidden) refetch(); }, 300_000);
     return () => window.clearInterval(timer);
   }, [refetch]);
-  const check = data?.checked_at && Date.now() - Date.parse(data.checked_at) <= 900_000 ? data : null;
+  const age = data?.checked_at ? Date.now() - Date.parse(data.checked_at) : NaN;
+  const check = data && age >= 0 && age <= 900_000 ? data : null;
+  const source = check?.source === "yahoo_option_chain" ? "Yahoo" : check?.source?.startsWith("ibkr") ? "IBKR" : null;
+  const observed = check?.observed_at && !check.missing_time && Number.isFinite(Date.parse(check.observed_at))
+    ? easternTime(check.observed_at) : null;
   return (
     <p className="text-xs leading-5 text-stealth-300" role="status">
       <strong>GLD options · </strong>
       {!check ? "No recent verified chain. A full analysis may take several seconds." : (
         <>
-          {check.status === "usable" ? "Usable at last check." : "Unavailable for pricing."}
-          {check.missing_time && " Quote timestamps are incomplete."}
-          {check.fallback && " The primary provider was unavailable."}
-          {" Checked "}{new Date(check.checked_at!).toLocaleTimeString()}.
+          {check.status === "usable" && observed ? "Usable for the closing session." : "Unavailable for pricing."}
+          {check.session && " Underlying close " + check.session + "."}
+          {observed ? " Oldest contributing bid/ask " + observed + "." : " Bid/ask timestamps are incomplete."}
+          {check.closing_quote_issue === "gateway_unavailable" ? " IBKR was unavailable."
+            : check.closing_quote_issue === "insufficient_closing_pairs" ? " Too few matched closing calls and puts."
+            : check.closing_quote_issue === "history_unavailable" ? " Closing quote history was unavailable."
+            : check.fallback && " The primary provider was unavailable."}
+          {check.retrieved_at && " " + (source ?? "Chain") + " retrieved " + easternTime(check.retrieved_at) + "."}
+          {check.risk_free_rate != null && " Midpoint IV uses Black-Scholes at " + (check.risk_free_rate * 100).toFixed(2) + "%."}
+          {" Checked " + easternTime(check.checked_at!) + "."}
         </>
       )}
     </p>

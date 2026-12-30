@@ -13,7 +13,7 @@ All projections include:
 """
 
 from fastapi import APIRouter, HTTPException, Path, Query
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional, Any
 from zoneinfo import ZoneInfo
 import hashlib
@@ -36,6 +36,7 @@ from app.models.news_article import NewsArticle
 from app.models.news_collection_observation import NewsCollectionObservation
 from app.models.stock_projection_snapshot import StockProjectionSnapshot
 from app.models.system_status import SystemStatus
+from app.services.market_data.gld_close import gld_closing_chain, session_close
 from app.services.institutional_flow import (
     build_price_volume_signal,
     detect_flow_events_from_frame,
@@ -46,7 +47,7 @@ from app.services.institutional_flow import (
 from app.services.market_data.date_utils import parse_option_expiry
 from app.services.market_data.factory import get_market_data_provider
 from app.services.market_data.provider import MarketDataProvider
-from app.services.options_quotes import option_premium_from_row, option_quote_from_row
+from app.services.options_quotes import RISK_FREE_RATE, option_premium_from_row, option_quote_from_row
 from app.services.narrative_analysis import NARRATIVE_WINDOW_DAYS, build_narrative_analysis
 from app.services.stock_statements import current_period as is_current_period, merge_periods, quote_date, statements
 from app.services.stock_price_cache import get_cached_intraday_frame, get_or_refresh_daily_frame
@@ -62,7 +63,7 @@ HORIZONS = {
 }
 
 _STOCK_PROJECTION_CACHE_TTL_SECONDS = 5 * 60
-_STOCK_PROJECTION_PAYLOAD_SCHEMA_VERSION = 7
+_STOCK_PROJECTION_PAYLOAD_SCHEMA_VERSION = 8
 _stock_projection_cache: dict[str, dict[str, Any]] = OrderedDict()
 _stock_projection_cache_lock = threading.Lock()
 _stock_request_locks: WeakValueDictionary = WeakValueDictionary()
@@ -1673,11 +1674,11 @@ def _apply_underlying_basis_quality(
         and underlying_date.date() != option_date.tz_convert(_MARKET_TIMEZONE).date()
     )
     # The daily session label is midnight UTC, not an intraday observation.
-    # Require an actual quote within 15 minutes of the US regular close.
+    # Use the exchange session schedule, including early closes.
     timed = not pd.isna(underlying_date) and not pd.isna(option_date)
-    close_time = (pd.Timestamp(underlying_date.date(), tz=_MARKET_TIMEZONE)
-                  + pd.Timedelta(hours=16)) if timed else None
-    aligned = timed and abs(option_date - close_time) <= pd.Timedelta(minutes=15)
+    close_time = session_close(underlying_date.date()) if timed else None
+    aligned = (close_time is not None and option_date <= pd.Timestamp.now(tz="UTC")
+               and abs(option_date - close_time) <= pd.Timedelta(minutes=15))
     underlying_usable = bool(underlying_usable and aligned and not session_mismatch)
     payload["underlying_basis_usable"] = underlying_usable
     if not underlying_usable:
@@ -1886,6 +1887,7 @@ def compute_optionality_metrics(
     max_expiries: Optional[int] = None,
     strike_thresholds: Optional[list[float]] = None,
     known_primary_failure: Optional[str] = None,
+    valuation_date: Optional[date] = None,
 ) -> dict:
     """Compute IV/HV spread, IV percentile, and extrinsic density ratio."""
     ordered_providers = _ordered_option_providers(provider)
@@ -1952,7 +1954,7 @@ def compute_optionality_metrics(
             reason="no_expirations",
         )
 
-    today = _market_session_date()
+    today = valuation_date or _market_session_date()
     expiry_candidates = []
     for exp in expiries:
         exp_date = _parse_expiry(exp)
@@ -3009,7 +3011,7 @@ def _calendar_month_cutoff_frames(
     )
 
 
-_GLD_QUALITY_KEY = "gld-options:quality:v1"
+_GLD_QUALITY_KEY = "gld-options:quality:v2"
 
 
 @router.get("/stocks/GLD/options-quality")
@@ -3025,12 +3027,21 @@ def gld_options_quality():
 def _save_gld_quality(metrics):
     from app.services.endpoint_response_cache import store_response_snapshot
     reasons = set(metrics.get("quality_reasons") or [])
-    missing_time = {"quote_observation_unavailable", "iv30_contributor_observation_incomplete"} & reasons
-    usable = metrics.get("mispricing_usable") is True and not missing_time
+    quote_time = metrics.get("iv30_observed_at")
+    missing_time = (not quote_time or not metrics.get("iv30_observation_complete")
+                    or bool({"quote_observation_unavailable", "iv30_contributor_observation_incomplete"} & reasons))
+    usable = (metrics.get("mispricing_usable") is True and not missing_time
+              and metrics.get("underlying_basis_usable") is True)
     store_response_snapshot(_GLD_QUALITY_KEY, {
         "status": "usable" if usable else "unusable",
         "missing_time": bool(missing_time),
         "fallback": "fallback_provider_used" in reasons,
+        "observed_at": None if missing_time else quote_time,
+        "retrieved_at": metrics.get("retrieved_at"),
+        "session": (metrics.get("underlying_observed_at") or "")[:10] or None,
+        "source": metrics.get("data_source"),
+        "closing_quote_issue": metrics.get("closing_quote_issue"),
+        "risk_free_rate": metrics.get("risk_free_rate"),
     })
 
 
@@ -3196,13 +3207,30 @@ def _get_stock_projections(ticker: str, history_window: str):
                 fallback_reason = str(options_flow.get("fallback_reason") or "")
                 if primary_source.startswith("ibkr") and fallback_reason:
                     known_primary_failure = fallback_reason
-            optionality = compute_optionality_metrics(
-                option_provider,
-                ticker,
-                current_price,
-                hv30,
-                known_primary_failure=known_primary_failure,
-            )
+            closing, issue = None, None
+            if ticker == "GLD":
+                primary = _ordered_option_providers(option_provider)[0]
+                try:
+                    closing, issue = gld_closing_chain(
+                        primary, current_price, price_metadata, disconnected=bool(known_primary_failure)
+                    )
+                except Exception:
+                    issue = "history_unavailable"
+            if closing:
+                optionality = compute_optionality_metrics(
+                    closing, ticker, current_price, hv30, valuation_date=closing.day,
+                )
+                optionality["pricing_basis"] = "historical_bid_ask_mid_at_close"
+                optionality["implied_volatility_method"] = "Black-Scholes midpoint"
+                optionality["risk_free_rate"] = RISK_FREE_RATE
+                optionality["quote_observation_provenance"] = "ibkr_historical_bid_ask"
+            else:
+                optionality = compute_optionality_metrics(
+                    option_provider, ticker, current_price, hv30,
+                    known_primary_failure=known_primary_failure,
+                )
+                if issue:
+                    optionality["closing_quote_issue"] = issue
         except Exception as exc:
             optionality = _empty_optionality(
                 source_name="market_data_provider",
@@ -3345,7 +3373,7 @@ def _get_stock_projections(ticker: str, history_window: str):
         price_metadata=price_metadata,
     )
 
-    if ticker == "GLD" and not cached_payload and history_window == "252d":
+    if ticker == "GLD" and not cached_payload:
         _save_gld_quality(optionality)
 
     if options_flow:

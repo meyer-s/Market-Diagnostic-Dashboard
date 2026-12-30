@@ -23,3 +23,16 @@ git rev-parse 'origin/codex/market-feed-integrity-20261230^{tree}'
 - Preserve original recap labels. Reconstructed model states use observation dates and current weights. They cannot establish what was known at publication time.
 - Check the dollar ratio against the [H.10 publication schedule](https://www.federalreserve.gov/releases/h10/). The money proxy uses [US weekly M2](https://fred.stlouisfed.org/series/WM2NS) and [OECD M3](https://www.oecd.org/en/data/indicators/broad-money-m3.html) for EA20, Japan and the UK. It compares the latest complete month to the same month a year earlier at fixed approximate exchange rates. The age limit is 62 days after month end.
 - Verify Fed Rate Path stays out of navigation until there are completed observations. The GLD summary describes the most recent chain check for up to 15 minutes. Verify that missing quote times cannot support a usable pricing indication.
+
+## Commodity and GLD verification
+
+- Check that Agriculture uses returns per market before averaging within sectors. Changing a quote from dollars to cents or starting a new price history must not cause a return. No historical model rows should be replaced.
+- Verify March, May, July, September and December delivery codes for [spring wheat](https://www.miaxglobal.com/markets/futures/miax-futures/daily-reports) and [cocoa](https://www.ice.com/products/7/Cocoa-Futures). The calculator rolls at the start of the prior month and recomputes each lookback from the chosen contract. It does not join the price levels of two deliveries. A first installation may warm the wheat cache once from a scheduler shell with the command below. Routine refreshes fetch up to four absent settlement files per hour.
+- Expect a gap when Southern Yellow Pine has too little history. The Yahoo RS symbol is not a verified source for [ICE canola](https://www.ice.com/products/251/Canola-Futures). Preserve the missing input until a verified series is available.
+- [CBOT retired EH](https://www.cmegroup.com/content/dam/cmegroup/notices/ser/2025/04/ser-9540.pdf). The optional [USDA weekly Iowa truck average](https://www.ams.usda.gov/mnreports/ams_3616.pdf) expires after 14 days. It must never enter a futures return, count or score.
+- GLD uses [IBKR historical bid/ask ticks](https://www.interactivebrokers.com/docs/tws-api/doc/md/historical-ticks) when the paper session and permissions allow. Verify the earliest contributing tick against the same underlying session and the exchange close, including short sessions. The snapshot request clock and contract trade time are insufficient. A failed check must withhold pricing.
+- The closing sample uses up to two expiries within seven days of 30 days to expiry and three near-money strikes per expiry. Require two matched call/put pairs per expiry. The midpoint calculation uses the existing Black-Scholes solver, the application rate of 4.25%, zero dividend yield and actual calendar days divided by 365. This is a closing estimate. Open interest and directional setup checks stay separate.
+
+~~~sh
+python -c "from datetime import datetime, timezone; from app.services.commodity_reports import wheat_history; print(len(wheat_history(datetime.now(timezone.utc).date(), bootstrap=True)))"
+~~~

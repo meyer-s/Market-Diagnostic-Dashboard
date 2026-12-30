@@ -419,7 +419,9 @@ class IbkrCliProvider:
             puts=puts,
             source=self.name,
             quote_source=",".join(sorted(quote_sources)) if quote_sources else None,
-            observed_at=retrieved_at,
+            # reqTickers supplies snapshot values, without an exchange bid/ask timestamp.
+            # The local retrieval clock and last trade cannot certify this quote.
+            observed_at=None,
             retrieved_at=retrieved_at,
         )
         from app.services.market_data_capture import record_option_chain
@@ -483,7 +485,7 @@ class IbkrCliProvider:
                 continue
             self._symbol_cache[normalized] = candidate
             return payload
-        raise RuntimeError(f"IBKR request failed for {normalized}: {last_exc}") from last_exc
+        raise RuntimeError(f"IBKR request failed for {normalized}: {str(last_exc) or type(last_exc).__name__}") from last_exc
 
     def _quote_snapshot_with_fallback(self, api_symbol: str) -> dict[str, Any]:
         from ib_async import Stock
