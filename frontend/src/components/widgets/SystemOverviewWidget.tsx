@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import ScoreComposition from "./ScoreComposition";
 import DetailsDisclosure from "../ui/DetailsDisclosure";
 import {
   ComposedChart,
@@ -53,6 +54,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     const fetchData = async () => {
       try {
         const [statusData, historyData] = await Promise.all([
@@ -60,6 +62,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
           apiFetch<SystemHistoryPoint[]>(`/system/history?days=${trendPeriod}`),
         ]);
 
+        if (!active) return;
         setData(statusData);
         onOverview?.({ current: statusData, history: historyData ?? [] });
         
@@ -77,16 +80,19 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
         
         setError(null);
       } catch (err) {
-        setError(getErrorMessage(err));
+        if (active) setError(getErrorMessage(err));
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchData();
     const interval = setInterval(fetchData, 60000); // Refresh every minute
 
-    return () => clearInterval(interval);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, [trendPeriod, onOverview]);
 
   const scoreSeries = history
@@ -361,10 +367,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
         }
         
         return (
-            <div className="pt-4 border-t border-stealth-700">
-            <h4 className="text-sm font-semibold text-stealth-200 mb-4">
-              Daily composite score
-            </h4>
+          <ScoreComposition history={history}>
             <p className="mb-2 text-xs text-stealth-400">Red below 40 · Yellow from 40 · Green from 70</p>
             <div className="h-56 w-full sm:h-64">
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -441,7 +444,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </ScoreComposition>
         );
       })()}
 
