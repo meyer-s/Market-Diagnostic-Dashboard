@@ -4,7 +4,7 @@ import SegmentedControl from "../ui/SegmentedControl";
 
 type Day = ModelDay & { timestamp: string; total_count?: number };
 
-// Color families are a reading aid only. Each band uses its own saved point value.
+// Color families are a reading aid only. Each bar segment uses its own saved point value.
 const families = [
   { label: "Rates", color: "#52b6ff", codes: ["LIQUIDITY_PROXY", "BOND_MARKET_STABILITY", "T10Y2Y"] },
   { label: "Economy", color: "#42d4bc", codes: ["UNRATE", "CONSUMER_HEALTH"] },
@@ -36,7 +36,8 @@ function prepare(history: Day[]) {
   const start = dates[0];
   const end = dates[dates.length - 1];
   if (dates.some((t, i) => !Number.isFinite(t) || (i > 0 && t <= dates[i - 1]))) return null;
-  const xs = dates.map(t => 100 * (t - start) / (end - start));
+  const slots = (end - start) / dayMs + 1;
+  const xs = dates.map(t => (t - start) / dayMs + .5);
   const points = history.map(breakdown);
   if (!points.some((p, i) => p && points[i + 1] && dates[i + 1] - dates[i] === dayMs)) return null;
   const codes = new Set(points.flatMap(p => Object.keys(p ?? {})));
@@ -47,48 +48,43 @@ function prepare(history: Day[]) {
 
   const scores = history.map(d => Number.isFinite(d.composite_score) ? d.composite_score : null);
   const top = Math.ceil((Math.max(...scores.map(n => n ?? 0)) + 3) / 20) * 20;
-  // Use an actual time axis. Break both the total and its fills across missing dates.
-  function path(upper: (number | null)[], lower?: number[]) {
-    let result = "";
-    for (let i = 0; i < dates.length; i++) {
-      if (upper[i] == null) continue;
-      const first = i;
-      result += `M${xs[i]},${upper[i]}`;
-      while (upper[i + 1] != null && dates[i + 1] - dates[i] === dayMs) {
-        i++;
-        result += `L${xs[i]},${upper[i]}`;
-      }
-      if (lower) {
-        for (let j = i; j >= first; j--) result += `L${xs[j]},${lower[j]}`;
-        result += "Z";
-      }
-    }
-    return result;
-  }
-  const base = history.map(() => 0);
-  const bands = groups.flatMap(group => group.codes.map((code, i) => {
-    const lower = base.slice();
-    const upper = points.map((p, j) => {
-      if (!p) return null;
-      base[j] += p[code] ?? 0;
-      return base[j];
-    });
-    return { code, group, opacity: [.52, .73, .43, .65][i % 4], shape: path(upper, lower) };
-  }));
-  return { groups, bands, dates, xs, start, end, top, scores, points, line: path(scores) };
+  // Each slot is one calendar day. Center both the score line and cursor on its bar.
+  const line = scores.map((score, i) => {
+    if (score == null) return "";
+    const connected = scores[i - 1] != null && dates[i] - dates[i - 1] === dayMs;
+    return (connected ? "L" : "M") + xs[i] + "," + score;
+  }).join("");
+  return { groups, dates, xs, slots, start, end, top, scores, points, line };
 }
 
 type Cursor = { day: number; code?: string };
 type Plot = NonNullable<ReturnType<typeof prepare>>;
 
 function Composition({ history, plot }: { history: Day[]; plot: Plot }) {
-  const { bands, dates, xs, start, end, top, scores, points, groups } = plot;
+  const { dates, xs, slots, start, end, top, scores, points, groups } = plot;
+  const bands = useMemo(() => {
+    // One SVG path per input keeps the annual view small. Each subpath is a
+    // separate rectangle, with no interpolation between days or over gaps.
+    const width = slots <= 91 ? .84 : 1;
+    const base = points.map(() => 0);
+    return groups.flatMap(group => group.codes.map((code, i) => {
+      const shape = points.map((p, j) => {
+        const value = p?.[code];
+        if (value == null) return "";
+        const bottom = base[j];
+        base[j] += value;
+        return `M${xs[j] - width / 2},${bottom}h${width}v${value}h-${width}Z`;
+      }).join("");
+      return { code, group, opacity: [.52, .73, .43, .65][i % 4], shape };
+    }));
+  }, [groups, points, slots, xs]);
   const last = dates.length - 1;
   const [pinned, pin] = useState<Cursor>();
   const [hover, setHover] = useState<Cursor>();
   const [focus, setFocus] = useState<string>();
   const cursor = hover ?? pinned;
   const index = Math.min(cursor?.day ?? last, last);
+  const cursorX = 100 * xs[index] / slots + "%";
   const day = history[index];
   const current = points[index];
   const group = groups.find(g => g.label === focus);
@@ -104,13 +100,17 @@ function Composition({ history, plot }: { history: Day[]; plot: Plot }) {
     ...notice].join(", ");
 
   function inspect(event: PointerEvent<HTMLDivElement>) {
-    const { left, width } = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - left) / width * 100;
+    const { left, width, bottom, height } = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - left) / width * slots;
     const day = xs.reduce((best, v, i) => Math.abs(v - x) < Math.abs(xs[best] - x) ? i : best, 0);
-    // Touch captures the first target even when a finger moves to another layer.
-    const target = event.pointerType === "touch"
-      ? document.elementFromPoint(event.clientX, event.clientY) : event.target as Element;
-    const code = target?.getAttribute("data-input") ?? undefined;
+    // Resolve the nearest bar even in its gutter or under touch capture.
+    const y = (bottom - event.clientY) / height * top;
+    let total = 0;
+    const code = bands.find(b => {
+      const value = points[day]?.[b.code] ?? 0;
+      total += value;
+      return value > 0 && y >= 0 && y < total;
+    })?.code;
     setHover({ day, code });
     if (event.buttons || event.pointerType === "touch") pin({ day, code });
   }
@@ -150,26 +150,25 @@ function Composition({ history, plot }: { history: Day[]; plot: Plot }) {
             setHover(undefined);
             pin(event.key === "Escape" ? undefined : { day: Math.min(last, Math.max(0, move[event.key])) });
           }}>
-          <svg aria-hidden="true" width="100%" height="100%" viewBox={`0 0 100 ${top}`}
+          <svg aria-hidden="true" width="100%" height="100%" viewBox={`0 0 ${slots} ${top}`}
             preserveAspectRatio="none" className="overflow-visible">
             <g transform={`translate(0 ${top}) scale(1 -1)`}>
               {[0, 1, 2, 3, 4].map(i => (
-                <path key={i} d={`M0,${i * top / 4}H100`} stroke="var(--chart-grid)"
+                <path key={i} d={`M0,${i * top / 4}H${slots}`} stroke="var(--chart-grid)"
                   strokeDasharray={i ? "3 3" : undefined} vectorEffect="non-scaling-stroke" />
               ))}
               {bands.map(b => (
                 <path key={b.code} data-input={b.code} d={b.shape} fill={b.group.color}
-                  fillOpacity={active === b ? .96 : group && group !== b.group ? .11 : b.opacity}
-                  vectorEffect="non-scaling-stroke" stroke="var(--field-surface)" strokeOpacity={group && group !== b.group ? .2 : .64} strokeWidth={.5} />
+                  fillOpacity={active === b ? .96 : group && group !== b.group ? .11 : b.opacity} />
               ))}
-              <path d={plot.line} fill="none" stroke="#e0f2fe" strokeWidth={2.2} strokeLinejoin="round"
+              <path d={plot.line} fill="none" stroke="#e0f2fe" strokeWidth={1.4} strokeLinejoin="round"
                 vectorEffect="non-scaling-stroke" pointerEvents="none" />
             </g>
           </svg>
           {cursor && <span className="pointer-events-none absolute inset-y-0 w-px bg-sky-100/60"
-            style={{ left: xs[index] + "%" }} />}
+            style={{ left: cursorX }} />}
           {score != null && <span className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-stealth-900 bg-sky-100"
-            style={{ left: xs[index] + "%", bottom: 100 * score / top + "%" }} />}
+            style={{ left: cursorX, bottom: 100 * score / top + "%" }} />}
         </div>
       </div>
       <div role="group" aria-label="Highlight components" className="flex flex-wrap justify-between gap-x-1 sm:justify-start sm:gap-x-4">
@@ -204,16 +203,16 @@ function Composition({ history, plot }: { history: Day[]; plot: Plot }) {
 }
 
 export default function ScoreComposition({ history, children }: { history: Day[]; children: ReactNode }) {
-  const [mode, setMode] = useState<"components" | "zones">("components");
+  const [mode, setMode] = useState<"trend" | "components">("trend");
   const plot = useMemo(() => prepare(history), [history]);
   return (
     <section aria-label="Daily composite score" className="border-t border-stealth-700 pt-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h4 className="text-sm font-semibold text-stealth-200">Daily composite score</h4>
-        {plot && <SegmentedControl<"components" | "zones"> label="Score view" accent="sky"
+        {plot && <SegmentedControl<"trend" | "components"> label="Score view" accent="sky"
           className="[&_.segmented-control-option]:min-h-9 [&_.segmented-control-option]:px-2 [&_.segmented-control-option]:py-1 [&_.segmented-control-option]:text-xs"
           value={mode} onChange={setMode} options={[
-            { label: "Components", value: "components" }, { label: "Zones", value: "zones" },
+            { label: "Trend", value: "trend" }, { label: "Components", value: "components" },
           ]} />}
       </div>
       {plot && mode === "components"

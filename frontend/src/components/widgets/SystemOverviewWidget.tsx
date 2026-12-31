@@ -375,7 +375,7 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
                   accessibilityLayer
                   aria-label="Daily stability score with state thresholds at 40 and 70"
                   data={chartData}
-                  margin={CHART_MARGIN}
+                  margin={{ ...CHART_MARGIN, right: 6, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                   <XAxis
@@ -384,16 +384,18 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
                     domain={[minTime, maxTime]}
                     scale="linear"
                     ticks={minTime === maxTime ? [minTime] : tickPositions}
-                    tickFormatter={(v: number) => new Date(v).toLocaleDateString(undefined, {
-                      month: "short", day: "numeric", timeZone: "UTC",
+                    tickFormatter={(v: number) => new Date(v).toLocaleDateString("en-US", {
+                      month: "short", timeZone: "UTC",
+                      ...(trendPeriod === 365 ? { year: "numeric" } : { day: "numeric" }),
                     })}
-                    tick={{ fill: "#6b7280", fontSize: 12 }}
+                    tick={{ fill: "var(--chart-axis-tick)", fontSize: 12 }}
                     stroke="#555560"
                   />
                   <YAxis
                     yAxisId="score"
-                    tick={{ fill: "#6b7280", fontSize: 12 }}
+                    tick={{ fill: "var(--chart-axis-tick)", fontSize: 12 }}
                     stroke="#555560"
+                    width={30}
                     domain={[low, high]}
                     ticks={[low, 40, 55, 70, high]}
                     scale="linear"
@@ -436,8 +438,8 @@ const SystemOverviewWidget = ({ trendPeriod = 90, onOverview, onInsight }: Props
                     type="linear"
                     yAxisId="score"
                     dataKey="composite_score"
-                    stroke="#60a5fa"
-                    strokeWidth={2}
+                    stroke="#7ec6ff"
+                    strokeWidth={2.5}
                     dot={chartData.length === 1}
                     animationDuration={300}
                   />
